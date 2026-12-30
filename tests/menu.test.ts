@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest'
+import { checkAgainstSource, htmlToText, jsonLdMenu, parseMenuText, readPrice, robotsAllows } from '../supabase/functions/_shared/menu.ts'
+import { formatDay, isOpen, parseHours, servesDinner } from '../supabase/functions/_shared/hours.ts'
+
+const MENU = `À LA CARTE
+FÖRRÄTTER
+Toast Skagen ........ 195 kr
+handskalade räkor, löjrom, citron
+Råbiff 185:-
+Senapskräm, kapris. Innehåller: ägg, senap
+VARMRÄTTER
+Spaghetti carbonara – guanciale, pecorino, äggula 215
+Entrecôte 250 g, bearnaise, pommes 345 kr
+Svamprisotto (V)
+Karljohan, parmesan
+235
+Dagens fisk
+Fråga personalen
+EFTERRÄTTER
+Crème brûlée 115
+DRYCK
+Husets rödvin glas/flaska 125/545 kr
+Riesling 2021
+Öppettider 17-23
+Boka bord på 08-123 456 78`
+
+describe('menytolkning', () => {
+  const d = parseMenuText(MENU), by = (n: string) => d.find((x) => x.name.startsWith(n))!
+  it('hittar rätter, priser och rubriker', () => {
+    expect(d.map((x) => [x.name, x.price, x.category])).toEqual([
+      ['Toast Skagen', 195, 'starters'], ['Råbiff', 185, 'starters'], ['Spaghetti carbonara', 215, 'pasta'], ['Entrecôte 250 g, bearnaise, pommes', 345, 'mains'],
+      ['Svamprisotto', 235, 'mains'], ['Crème brûlée', 115, 'desserts'], ['Husets rödvin glas/flaska', 125, 'drinks']])
+  })
+  it('läser beskrivning, kost, vikt och allergener bara när de står där', () => {
+    expect(by('Toast').description).toBe('handskalade räkor, löjrom, citron')
+    expect(by('Svamp')).toMatchObject({ vegetarian: true, vegan: null, description: 'Karljohan, parmesan' })
+    expect(by('Entrecôte')).toMatchObject({ portion_grams: 250, vegetarian: null })
+    expect(by('Råbiff').allergens).toEqual(['ägg', 'senap']); expect(by('Toast').allergens).toBeNull()
+  })
+  it('förstår när beskrivningen står efter priset', () => expect(parseMenuText('Pizza\nMargherita\n145 kr\nTomat, mozzarella\nDiavola\n165 kr\nSalami, chili\nMarinara\n135 kr\nTomat, vitlök').map((x) => [x.name, x.price, x.description]))
+    .toEqual([['Margherita', 145, 'Tomat, mozzarella'], ['Diavola', 165, 'Salami, chili'], ['Marinara', 135, 'Tomat, vitlök']]))
+  it('klarar det som riktiga menyer gjorde svårt', () => {
+    const d = parseMenuText(`Meny 30/12
+-Förrätter-
+Toast Skagen med löjrom ½ 235 1/1 315
+Störrom, baerii (It.)
+30g 795:-
+Desserter
+Crème brûlée 130:-
+Vegan & vegetarian
+Stekt spätzle med rotselleri, tryffelgrädde, riven ost, brynt smör och salvia 315 315
+Skaldjur
+Hummer Kanada 1/2 450 :- 1/1 750:-
+Kött
+Hängmörad T-benstek för två personer
+Serveras med bearnaise och pommes frites 1645
+Råbiff på nötkött, lök, gruyère, friterat bröd och persilja 335:- med pommes frites +45:-
+Vita viner
+2025 Chablis, Bourgogne (Fr.) Gl 240:- 1/1 950:-`)
+    expect(d.map((x) => [x.section, x.name, x.price, x.price_note])).toEqual([
+      ['Förrätter', 'Toast Skagen med löjrom', 235, '½ 235 1/1 315'], ['Förrätter', 'Störrom, baerii (It.)', 795, null], ['Desserter', 'Crème brûlée', 130, null],
+      ['Vegan & vegetarian', 'Stekt spätzle', 315, null], ['Skaldjur', 'Hummer Kanada', 450, '1/2 450 :- 1/1 750:-'], ['Kött', 'Hängmörad T-benstek för två personer', 1645, null],
+      ['Kött', 'Råbiff på nötkött, lök, gruyère, friterat bröd och persilja', 335, '335:- med pommes frites +45:-'], ['Vita viner', '2025 Chablis, Bourgogne (Fr.)', 240, 'Gl 240:- 1/1 950:-']])
+    expect(d[3]).toMatchObject({ vegetarian: true, vegan: null, category: 'vegetarian' }) // ost och smör: aldrig vegansk
+  })
+  it('gör aldrig ett tillägg till rättens pris och känner igen dubblerade priser', () => {
+    expect(parseMenuText('Skaldjur\n1/1 hummer, 6 st havskräftor + 30g caviar +715:- Serveras med tillbehör').filter((d) => d.price === 715)).toEqual([])
+    const t = 'Kött\nOxfilé tournedos med pepparsås 645 645\nHummer Kanada 1/2 450 :- 1/1 750:-'
+    expect(checkAgainstSource(parseMenuText(t), t).flatMap((d) => d.issues)).not.toContain('Priset finns inte i källan')
+  })
+  it('sparar båda priserna när menyn anger två', () => expect(by('Husets').price_note).toBe('125/545 kr'))
+  it('tar inte årgångar eller telefonnummer för priser', () => { expect(readPrice('Riesling 2021')).toBeNull(); expect(readPrice('Tel 08')).toBeNull(); expect(readPrice('Côte de boeuf 1 295 kr')?.price).toBe(1295) })
+  it('"kan fås vegansk" är inte en vegansk rätt', () => expect(parseMenuText('Tacos, kan fås vegansk 145 kr')[0].vegan).toBeNull())
+})
+
+describe('källkontroll', () => {
+  const [ok] = parseMenuText('Råbiff 185 kr')
+  it('godkänner det som står i källan och flaggar resten', () => {
+    const [a, b, c] = checkAgainstSource([ok, { ...ok, name: 'Hummersoppa', price: 210 }, { ...ok, price: null }], MENU)
+    expect(a.issues).toEqual([]); expect(b.issues).toEqual(['Namnet finns inte ordagrant i källan', 'Priset finns inte i källan']); expect(c.issues).toEqual(['Pris saknas'])
+  })
+  it('ber om granskning när källan är en bild', () => expect(checkAgainstSource([ok], null)[0].issues).toHaveLength(1))
+})
+
+describe('webb', () => {
+  it('gör HTML till rader', () => expect(htmlToText('<style>x{}</style><h2>F&ouml;rr&auml;tter</h2><li>R&aring;biff<b> 185</b></li><script>1</script>')).toBe('Förrätter\nRåbiff 185'))
+  it('läser schema.org-menyer', () => expect(jsonLdMenu(`<script type="application/ld+json">{"@type":"Restaurant","hasMenu":{"@type":"Menu","hasMenuSection":[{"@type":"MenuSection","name":"Pizza","hasMenuItem":[{"@type":"MenuItem","name":"Margherita","suitableForDiet":"https://schema.org/VegetarianDiet","offers":{"price":"145","priceCurrency":"SEK"}},{"@type":"MenuItem","name":"Euro","offers":{"price":"9","priceCurrency":"EUR"}}]}]}}</script>`)).toMatchObject([{ name: 'Margherita', price: 145, category: 'pizza', vegetarian: true }]))
+  it('följer robots.txt', () => {
+    const r = 'User-agent: *\nDisallow: /wp-admin/\nDisallow: /*.pdf$\nAllow: /wp-admin/ok\n\nUser-agent: badbot\nDisallow: /'
+    expect(['/meny', '/wp-admin/x', '/wp-admin/ok', '/a.pdf', '/a.pdf?x'].map((p) => robotsAllows(r, p))).toEqual([true, false, true, false, true])
+    expect(robotsAllows('User-agent: *\nDisallow: /', '/meny')).toBe(false)
+  })
+})
+
+describe('öppettider', () => {
+  it('klarar vanliga mönster', () => {
+    const w = parseHours('Mo off; Tu-Th 11:30-14:00,17:00-23:00; Fr,Sa 12:00-01:00; PH off')!
+    expect(w.map(formatDay)).toEqual(['Stängt', '11:30–14:00, 17:00–23:00', '11:30–14:00, 17:00–23:00', '11:30–14:00, 17:00–23:00', '12:00–01:00', '12:00–01:00', 'Uppgift saknas'])
+    expect(isOpen(w, { day: 5, minute: 30 })).toBe(true); expect(isOpen(w, { day: 6, minute: 30 })).toBe(true); expect(isOpen(w, { day: 6, minute: 800 })).toBeNull()
+    expect(servesDinner(w, 0)).toBe(false); expect(servesDinner(w, 1)).toBe(true)
+    expect(formatDay(parseHours('Mo-Fr 11:00-14:00, Mo-Sa 17:00-24:00')![0])).toBe('11:00–14:00, 17:00–00:00')
+  })
+  it('gissar aldrig på okänd syntax', () => { expect(parseHours('Mo-Su 17:00+')).toBeNull(); expect(parseHours('')).toBeNull() })
+})

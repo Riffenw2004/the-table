@@ -1,0 +1,32 @@
+{
+  "name": "the-table",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:db": "scripts/test-db.sh",
+    "check:functions": "deno check supabase/functions/concierge/index.ts supabase/functions/menu-import/index.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/hanken-grotesk": "^6.0.2",
+    "@fontsource/gilda-display": "^6.0.2",
+    "@supabase/supabase-js": "^2.121.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "deno": "^2.9.10",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

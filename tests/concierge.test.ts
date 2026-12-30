@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+import { answerWithRules, type Catalog, NO_WISHES, understand } from '../supabase/functions/_shared/concierge.ts'
+import type { CatalogDish, Restaurant } from '../supabase/functions/_shared/catalog.ts'
+
+// Påhittad testdata. Finns bara här och laddas aldrig in i databasen.
+const rest = (id: string, cuisines: string[], atmosphere: string[], more: Partial<Restaurant> = {}): Restaurant => ({ id, slug: id, name: `Test ${id}`, character: null, atmosphere, cuisines, price_level: null, address: null, district: null, lat: null, lng: null, opening_hours: 'Mo-Su 17:00-23:00', website: null, booking_url: null, rating: null, rating_source: null, ...more })
+let n = 0
+const dish = (r: string, category: CatalogDish['category'], name: string, price: number | null, more: Partial<CatalogDish> = {}): CatalogDish => ({ id: `d${++n}`, menu_id: r, restaurant_id: r, category, section: null, name, description: null, price, price_note: null, price_estimated: false, image_path: null, ingredients: [], allergens: null, vegetarian: null, vegan: null, portion: null, portion_grams: null, sort: n, menu_name: 'À la carte', source_url: null, content_updated_at: new Date().toISOString(), prices_verified_at: null, verification: 'imported_website', slug: r, restaurant_name: `Test ${r}`, address: null, district: null, lat: null, lng: null, rating: null, rating_source: null, ...more })
+const cat: Catalog = {
+  restaurants: [rest('roma', ['italian'], ['lively']), rest('milano', ['italian'], [], { opening_hours: 'Mo-Fr 17:00-23:00; Sa,Su off' }), rest('dyr', ['italian'], ['calm']), rest('biffen', ['american'], ['bar'], { opening_hours: null }), rest('tom', ['italian'], [])],
+  dishes: [
+    dish('roma', 'pasta', 'Rigatoni al ragù', 225), dish('roma', 'pasta', 'Cacio e pepe', 195, { vegetarian: true }), dish('roma', 'grill', 'Tagliata di manzo', 335), dish('roma', 'starters', 'Burrata', 145, { vegetarian: true }), dish('roma', 'desserts', 'Tiramisu', 95),
+    dish('milano', 'pasta', 'Carbonara', 175), dish('milano', 'pasta', 'Pomodoro', 165, { vegetarian: true }),
+    dish('dyr', 'pasta', 'Hummerpasta', 495), dish('dyr', 'vegetarian', 'Tryffelpasta', 455, { vegetarian: true }), dish('dyr', 'grill', 'Oxfilé', 595),
+    dish('biffen', 'grill', 'Ryggbiff', 285, { verification: 'outdated' }), dish('biffen', 'burgers', 'Cheeseburgare', 189), dish('biffen', 'drinks', 'Negroni', 155), dish('biffen', 'burgers', 'Burgare utan pris', null),
+  ],
+}
+const wed = new Date('2026-12-30T12:00:00Z')
+const u = (m: string, before = null as any) => understand(m, before, cat.restaurants, wed)
+const ask = (m: string, before = null as any) => answerWithRules(m, before, cat, null, wed)
+
+describe('förstår önskemål', () => {
+  it('exemplet från beställningen', () => expect(u('Vi är fyra personer som vill äta italienskt på lördag. Vi gillar pasta och kött, men en person är vegetarian. Max 350 kr per person. Vi vill gärna ha en restaurang med lite liv och rörelse.'))
+    .toMatchObject({ intent: 'dinner', party: 4, per_person: 350, total: null, cuisines: ['italian'], concepts: ['meat', 'pasta'], vegetarians: 1, vegans: 0, atmosphere: ['lively'], day: 5 }))
+  it('frågor om enskilda rätter', () => {
+    expect(u('Vilken restaurang har bäst pasta under 200 kr?')).toMatchObject({ intent: 'dish', concepts: ['pasta'], max_dish: 200, per_person: null })
+    expect(u('Var hittar jag en bra steak under 300 kr?')).toMatchObject({ intent: 'dish', concepts: ['steak'], max_dish: 300 })
+    expect(u('Vilka restauranger har bra vegetariska alternativ?')).toMatchObject({ intent: 'dish', vegetarians: 1 })
+  })
+  it('totalbudget, värde, kött och drink', () => {
+    expect(u('Kan du sätta ihop en middag för fyra personer för max 1 200 kr?')).toMatchObject({ intent: 'dinner', party: 4, total: 1200, per_person: null })
+    expect(u('Vilken restaurang ger mest mat för pengarna?').intent).toBe('value')
+    expect(u('Hitta en restaurang där jag kan äta riktigt bra kött och sedan ta en drink.')).toMatchObject({ concepts: ['meat'], intent: 'dinner', courses: ['drink', 'main'], atmosphere: ['bar'] })
+  })
+  it('minns tidigare önskemål', () => {
+    const a = u('Vi är fyra personer, italienskt, max 350 kr per person'), b = u('En av oss är vegan', a)
+    expect(b).toMatchObject({ party: 4, per_person: 350, cuisines: ['italian'], vegans: 1 }); expect(u('börja om', b)).toEqual(NO_WISHES)
+  })
+})
+
+describe('svarar från menyerna', () => {
+  it('sätter ihop en middag inom budget med vegetariskt', () => {
+    const a = ask('Vi är fyra personer som vill äta italienskt på lördag. Vi gillar pasta och kött, men en person är vegetarian. Max 350 kr per person. Gärna liv och rörelse.')
+    expect(a.picks.map((p) => p.slug)).toEqual(['roma']) // milano stängt på lördag, dyr för dyr, tom saknar meny
+    const [p] = a.picks
+    expect(p.lines.reduce((s, l) => s + l.quantity, 0)).toBe(4); expect(p.lines.find((l) => l.note === 'vegetarisk')?.name).toBe('Cacio e pepe')
+    expect(p.total).toBe(p.lines.reduce((s, l) => s + l.quantity * l.price!, 0)); expect(p.per_person! <= 350).toBe(true)
+    expect(p.lines.map((l) => l.name)).toContain('Tagliata di manzo')
+  })
+  it('rekommenderar aldrig något som saknas i databasen', () => {
+    const real = new Map(cat.dishes.map((d) => [d.id, d]))
+    for (const q of ['pasta under 200 kr', 'burgare', 'middag för sex personer max 1500 kr', 'vegetariskt', 'mest mat för pengarna', 'trerätters för två'])
+      for (const p of ask(q).picks) for (const l of p.lines) expect(real.get(l.dish_id)).toMatchObject({ name: l.name, price: l.price, restaurant_id: p.restaurant_id })
+  })
+  it('pris som saknas räknas aldrig som billigt', () => expect(ask('burgare under 200 kr').picks[0].lines.map((l) => l.name)).toEqual(['Cheeseburgare']))
+  it('varnar för inaktuell meny och okända tider', () => expect(ask('kött och en drink på fredag').picks.find((p) => p.slug === 'biffen')!.caveats).toHaveLength(2))
+  it('säger när inget passar i stället för att bryta mot budget eller kost', () => {
+    expect(ask('middag för två, max 90 kr per person').picks).toEqual([]); const a = ask('middag för två veganer'); expect(a.picks).toEqual([]); expect(a.text).toContain('Ingen meny')
+  })
+  it('en ny fråga om en rätt ärver inte förra sällskapet', () => { const a = ask('italienskt för fyra på lördag, en vegetarian'); expect(ask('Var finns en steak under 300 kr?', a.wishes).picks.map((p) => p.slug)).toEqual(['biffen']) })
+  it('säger vad som släpptes', () => expect(ask('vi är två, koreanskt').notes[0]).toContain('typen av kök'))
+  it('billigare och jämförelse bygger vidare på förra svaret', () => {
+    const a = ask('italienskt för två på torsdag'), b = ask('något billigare', a.wishes)
+    expect(b.picks.every((p) => p.per_person! < a.wishes.last.cheapest!)).toBe(true)
+    const c = ask('Jämför menyerna på dessa', a.wishes); expect(c.comparison.length).toBe(a.picks.length); expect(c.comparison.find((r) => r.slug === 'milano')).toMatchObject({ main_median: 170, vegetarian: 1 })
+  })
+  it('tom databas ger inga påhitt', () => expect(answerWithRules('pasta', null, { restaurants: cat.restaurants, dishes: [] })).toMatchObject({ picks: [] }))
+})

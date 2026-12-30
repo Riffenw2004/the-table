@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "lib": ["ES2023", "DOM", "DOM.Iterable"], "module": "ESNext", "moduleResolution": "bundler", "jsx": "react-jsx", "strict": true,
+    "noEmit": true, "allowImportingTsExtensions": true, "skipLibCheck": true, "noUnusedLocals": true, "types": ["vite/client"], "isolatedModules": true
+  },
+  "include": ["src", "tests", "supabase/functions/_shared/menu.ts", "supabase/functions/_shared/hours.ts", "supabase/functions/_shared/catalog.ts", "supabase/functions/_shared/concierge.ts"]
+}

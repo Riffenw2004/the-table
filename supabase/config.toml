@@ -1,0 +1,7 @@
+# Funktionerna kontrollerar själva vem som anropar: concierge är öppen för gäster, menu-import kräver inloggning.
+[functions.concierge]
+verify_jwt = false
+import_map = "./functions/deno.json"
+[functions.menu-import]
+verify_jwt = false
+import_map = "./functions/deno.json"

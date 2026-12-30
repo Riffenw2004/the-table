@@ -1,0 +1,270 @@
+// Conciergens räknande del: förstår önskemål, söker i menyerna, sätter ihop middagar och räknar priser.
+// Den fungerar på egen hand utan AI-nyckel och är samtidigt verktygslådan som Claude använder.
+import { fold } from './menu.ts'
+import { DAY_NAMES, parseHours, servesDinner, stockholmNow } from './hours.ts'
+import { ATMOSPHERES, type CatalogDish, type Concept, CONCEPTS, CUISINES, cuisineLabel, distanceKm, findConcepts, isVegan, isVegetarian, kr, MAIN_CATEGORIES, matchScore, median, type Restaurant, VERIFICATION, type Verification } from './catalog.ts'
+
+export type Course = 'starter' | 'main' | 'dessert' | 'drink'
+export type Intent = 'dinner' | 'dish' | 'compare' | 'value'
+export interface Wishes {
+  intent: Intent; party: number | null; per_person: number | null; total: number | null; max_dish: number | null
+  cuisines: string[]; concepts: string[]; vegetarians: number; vegans: number; atmosphere: string[]; district: string | null
+  day: number | null; courses: Course[]; allergies: string[]; restaurants: string[]; exclude: string[]
+  last: { ids: string[]; cheapest: number | null }
+}
+export const NO_WISHES: Wishes = { intent: 'dinner', party: null, per_person: null, total: null, max_dish: null, cuisines: [], concepts: [], vegetarians: 0, vegans: 0,
+  atmosphere: [], district: null, day: null, courses: [], allergies: [], restaurants: [], exclude: [], last: { ids: [], cheapest: null } }
+
+export interface Line { dish_id: string; name: string; price: number | null; estimated: boolean; quantity: number; note: string | null }
+export interface Pick { restaurant_id: string; slug: string; name: string; reasons: string[]; caveats: string[]; lines: Line[]
+  kind: 'dinner' | 'options'; party: number; total: number | null; per_person: number | null; verification: Verification; updated: string; source_url: string | null }
+export interface CompareRow { slug: string; name: string; dishes: number; main_median: number | null; main_from: number | null; main_to: number | null; vegetarian: number; cuisines: string[] }
+export interface Answer { text: string; picks: Pick[]; comparison: CompareRow[]; notes: string[]; wishes: Wishes; engine: 'claude' | 'rules' }
+export interface Catalog { restaurants: Restaurant[]; dishes: CatalogDish[] }
+
+const WORDS = ['noll', 'en', 'tva', 'tre', 'fyra', 'fem', 'sex', 'sju', 'atta', 'nio', 'tio', 'elva', 'tolv']
+const COUNT = `(\\d{1,2}|${WORDS.slice(1).join('|')}|ett)`
+const count = (s: string) => (/^\d/.test(s) ? Number(s) : s === 'ett' ? 1 : WORDS.indexOf(s))
+const AMOUNT = String.raw`(\d{1,2} \d{3}|\d{2,5})(?: ?(?:kr|kronor|sek|:-|spann))?`
+
+/** Läser ett meddelande och lägger det ovanpå det vi redan vet från samtalet. */
+export function understand(message: string, before: Wishes | null, restaurants: Restaurant[], now = new Date()): Wishes {
+  const t = fold(message)
+  const w: Wishes = before && !/\b(borja om|glom allt|nytt samtal)\b/.test(t) ? structuredClone(before) : structuredClone(NO_WISHES)
+  // En fristående fråga om en rätt ("var finns en steak under 300 kr?") ärver inte den förra middagens sällskap och kök.
+  if (before && /^(vilk(en|a|et)|var|finns|vem)\b/.test(t) && findConcepts(message).length && !/\b(dessa|dem|de har|de dar|oss|vi)\b/.test(t)) Object.assign(w, structuredClone(NO_WISHES), { allergies: before.allergies, last: before.last })
+  w.exclude = []
+  const party = t.match(new RegExp(`\\b${COUNT} (?:personer|pers|vuxna|gaster|kompisar|stycken|st)\\b`)) ?? t.match(new RegExp(`\\bvi (?:ar|blir) ${COUNT}\\b`)) ?? t.match(new RegExp(`\\bfor ${COUNT}(?=$|[ ,.?!])(?! ?(?:kr|kronor|spann))`))
+  if (party && count(party[1]) > 0) w.party = count(party[1])
+  else if (/\b(dejt|romantisk middag|min (?:fru|man|sambo|flickvan|pojkvan|partner))\b/.test(t)) w.party ??= 2
+
+  for (const [key, re, all] of [['vegans', /\bvegan(?:er|ska?)?\b/, /\b(alla|vi) ar vegan/], ['vegetarians', /\bvegetarian(?:er|en)?\b|\bvegetarisk\w*|\bvego\b/, /\b(alla|vi) ar vegetarian/]] as const) {
+    if (!re.test(t)) continue
+    const m = t.match(new RegExp(`\\b${COUNT}(?: person(?:er)?| av oss)?(?: som)?(?: ar| ater)? ${key === 'vegans' ? 'vegan' : 'vege?tar|\\b' + COUNT + ' vego'}`))
+    w[key] = all.test(t) ? (w.party ?? 1) : Math.max(1, m ? count(m[1]) : 1)
+  }
+
+  const cuisines = Object.entries(CUISINES).filter(([, [, re]]) => re.test(t)).map(([k]) => k)
+  if (cuisines.length) w.cuisines = cuisines
+  const concepts = findConcepts(message).map((x) => x.key)
+  if (concepts.length) w.concepts = /\b(ocksa|aven|och sa|dessutom)\b/.test(t) && before ? [...new Set([...w.concepts, ...concepts])] : concepts
+  const vibe = Object.entries(ATMOSPHERES).filter(([, [, re]]) => re.test(t)).map(([k]) => k)
+  if (vibe.length) w.atmosphere = vibe
+  const districts = [...new Set(restaurants.map((r) => r.district).filter((d): d is string => !!d))]
+  w.district = districts.find((d) => t.includes(fold(d))) ?? (/\b(var som helst|hela stan)\b/.test(t) ? null : w.district)
+  const day = DAY_NAMES.findIndex((d) => t.includes(fold(d)))
+  if (day >= 0) w.day = day
+  else if (/\b(ikvall|i kvall|idag|i dag)\b/.test(t)) w.day = stockholmNow(now).day
+  else if (/\b(imorgon|i morgon)\b/.test(t)) w.day = (stockholmNow(now).day + 1) % 7
+
+  const courses = new Set<Course>()
+  if (/tre ?ratters|3-?ratters/.test(t)) for (const x of ['starter', 'main', 'dessert'] as Course[]) courses.add(x)
+  if (/tva ?ratters|2-?ratters/.test(t)) { courses.add('starter'); courses.add('main') }
+  if (/forratt|starter/.test(t)) courses.add('starter')
+  if (/efterratt|dessert|\bnagot sott/.test(t)) courses.add('dessert')
+  if (/\bdrink|cocktail|\bvin\b|\bol\b(?! ?karta)/.test(t)) courses.add('drink')
+  if (courses.size) { courses.add('main'); w.courses = [...courses] }
+  w.allergies = [...new Set([...w.allergies, ...(/allerg|intoleran|fri\b|tal inte/.test(t) ? ['gluten', 'laktos', 'nöt', 'ägg', 'skaldjur', 'fisk', 'soja', 'sesam', 'mjölk'].filter((a) => new RegExp(`${fold(a)}\\w*[ -]?(allerg|intoleran|fri)|(allerg|intoleran|tal inte)\\w*[^.]*${fold(a)}`).test(t)) : [])])]
+
+  const named = restaurants.filter((r) => fold(r.name).length > 2 && new RegExp(`(^|[^a-z0-9])${fold(r.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?($|[^a-z0-9])`).test(t)).map((r) => r.id)
+  if (named.length) w.restaurants = named
+  else if (/\b(dessa|de har|de dar|dem)\b/.test(t) && w.last.ids.length) w.restaurants = w.last.ids
+  else if (before && (cuisines.length || concepts.length || /\b(annan|andra|annat|istallet|i stallet)\b/.test(t))) w.restaurants = []
+
+  if (/\bjamfor|skillnad|\bvs\b/.test(t)) w.intent = 'compare'
+  else if (/mest mat|for pengarna|prisvar|valuta|billigast/.test(t)) w.intent = 'value'
+  else if (/\b(middag|satt ihop|komponera|vi ar|vi vill|personer|boka)\b/.test(t) || party || courses.size) w.intent = 'dinner'
+  else if (concepts.length || w.vegetarians || w.vegans) { if (!before || before.intent !== 'dinner' || /\b(vilken|vilka|var|bast)\b/.test(t)) w.intent = 'dish' }
+
+  // Ordningstal räknas inte som belopp; årtal och klockslag filtreras bort.
+  const money = [...t.matchAll(new RegExp(`${AMOUNT}(?= ?(per person|/ ?person|/ ?pers|var\\b|a person|per skalle|per pers|per ratt|totalt|tillsammans|sammanlagt|for alla)?)`, 'g'))]
+    .filter((m) => /kr|kronor|sek|:-|spann/.test(m[0]) || m[2] || new RegExp(`(max|under|hogst|budget\\w*( pa| ar)?|cirka|ca|runt) ?(pa )?${m[1]}`).test(t))
+  for (const m of money) {
+    const v = Number(m[1].replace(' ', '')), how = m[2] ?? ''
+    if (/ratt/.test(how)) w.max_dish = v
+    else if (/person|pers|var|skalle/.test(how)) { w.per_person = v; w.total = null }
+    else if (how) { w.total = v; w.per_person = null }
+    else if (w.intent === 'dish' || w.intent === 'value') w.max_dish = v
+    else if ((w.party ?? 1) > 1 && v >= 500) { w.total = v; w.per_person = null }
+    else { w.per_person = v; w.total = null }
+  }
+  if (/\bbilligare\b/.test(t) && !money.length && w.last.cheapest) { w.per_person = Math.max(50, Math.floor(w.last.cheapest) - 1); w.total = null; w.max_dish = w.intent === 'dish' ? w.per_person : w.max_dish }
+  if (/\b(nagot annat|andra forslag|andra restauranger|fler forslag|annan restaurang)\b/.test(t)) w.exclude = w.last.ids
+  return w
+}
+
+export const conceptsByKey = (keys: string[]): Concept[] => keys.map((k) => CONCEPTS.find(([, c]) => c.key === k)?.[1]).filter((x): x is Concept => !!x)
+export const perPersonLimit = (w: Wishes) => w.per_person ?? (w.total !== null ? w.total / (w.party ?? 1) : null)
+const priced = (d: CatalogDish): d is CatalogDish & { price: number } => d.price !== null
+const line = (d: CatalogDish, quantity: number, note: string | null): Line => ({ dish_id: d.id, name: d.name, price: d.price, estimated: d.price_estimated, quantity, note })
+
+/** Sätter ihop en middag av rätter som finns i menyn. Null om menyn inte räcker till för sällskapet eller budgeten. */
+export function composeDinner(menu: CatalogDish[], w: Wishes): { lines: Line[]; total: number; covered: Set<string> } | null {
+  const party = Math.max(1, w.party ?? 1, w.vegetarians + w.vegans), limit = w.total ?? (w.per_person !== null ? w.per_person * party : Infinity)
+  const pool = menu.filter(priced).filter((d) => w.max_dish === null || d.price <= w.max_dish)
+  const mains = pool.filter((d) => MAIN_CATEGORIES.includes(d.category) && d.price >= 60).sort((a, b) => a.price - b.price)
+  if (!mains.length) return null
+  const concepts = conceptsByKey(w.concepts), covered = new Set<string>(), chosen: { d: CatalogDish & { price: number }; note: string | null }[] = []
+  const guests: ('vegan' | 'vegetarian' | null)[] = [...Array(w.vegans).fill('vegan'), ...Array(w.vegetarians).fill('vegetarian')]
+  while (guests.length < party) guests.push(null)
+  const share = limit / party
+  const extras = w.courses.filter((x) => x !== 'main').map((x) => ({ starter: ['starters', 'snacks'], dessert: ['desserts'], drink: ['drinks'], main: [] as string[] }[x]))
+  const cheapestExtras = extras.reduce((s, cats) => s + Math.min(...pool.filter((d) => cats.includes(d.category)).map((d) => d.price), Infinity), 0)
+  if (cheapestExtras === Infinity) return null // en önskad del av middagen saknas i menyn
+  let turn = 0
+  for (const diet of guests) {
+    const ok = mains.filter((d) => (diet === 'vegan' ? isVegan(d) : diet === 'vegetarian' ? isVegetarian(d) : true))
+    if (!ok.length) return null
+    const affordable = ok.filter((d) => d.price + cheapestExtras <= share), from = affordable.length ? affordable : ok.slice(0, 1)
+    const want = diet ? null : concepts.length ? concepts[turn++ % concepts.length] : null
+    const used = (d: CatalogDish) => chosen.filter((x) => x.d.id === d.id).length
+    const rank = (d: CatalogDish & { price: number }) => (want ? matchScore(d, want) * 10 : 0) - used(d) * 6 + (limit === Infinity ? 0 : d.price / Math.max(share, 1))
+    const best = from.reduce((a, b) => (rank(b) > rank(a) ? b : a))
+    for (const x of concepts) if (matchScore(best, x) >= 2) covered.add(x.key)
+    chosen.push({ d: best, note: diet === 'vegan' ? 'vegansk' : diet === 'vegetarian' ? 'vegetarisk' : null })
+  }
+  let total = chosen.reduce((s, x) => s + x.d.price, 0)
+  for (const cats of extras) for (let i = 0; i < party; i++) {
+    const options = pool.filter((d) => cats.includes(d.category) && (guests[i] === 'vegan' ? isVegan(d) || cats[0] === 'drinks' : guests[i] === 'vegetarian' ? isVegetarian(d) || ['drinks', 'desserts'].includes(cats[0]) : true)).sort((a, b) => a.price - b.price)
+    if (!options.length) return null
+    const left = limit - total, fits = options.filter((d) => d.price <= left / Math.max(1, party - i))
+    const d = fits.length ? fits[Math.min(fits.length - 1, i % Math.max(1, fits.length))] : options[0]
+    chosen.push({ d, note: guests[i] && cats[0] === 'starters' ? (guests[i] === 'vegan' ? 'vegansk' : 'vegetarisk') : null }); total += d.price
+  }
+  if (total > limit + 0.5) return null
+  const lines = new Map<string, Line>()
+  for (const { d, note } of chosen) { const key = d.id + (note ?? ''), have = lines.get(key); if (have) have.quantity++; else lines.set(key, line(d, 1, note)) }
+  return { lines: [...lines.values()], total, covered }
+}
+
+const byRestaurant = (dishes: CatalogDish[]) => { const m = new Map<string, CatalogDish[]>(); for (const d of dishes) (m.get(d.restaurant_id) ?? m.set(d.restaurant_id, []).get(d.restaurant_id)!).push(d); return m }
+const WORST: Verification[] = ['verified_by_restaurant', 'imported_website', 'uploaded_by_user', 'needs_verification', 'outdated']
+export function freshness(menu: CatalogDish[]): { verification: Verification; updated: string; source_url: string | null } {
+  const worst = menu.reduce((a, b) => (WORST.indexOf(b.verification) > WORST.indexOf(a.verification) ? b : a))
+  return { verification: worst.verification, updated: worst.prices_verified_at ?? worst.content_updated_at, source_url: worst.source_url }
+}
+export function caveatsFor(r: Restaurant, menu: CatalogDish[], w: Wishes): string[] {
+  const out: string[] = [], v = freshness(menu).verification
+  if (v === 'outdated' || v === 'needs_verification') out.push(`Menyn är markerad ”${VERIFICATION[v]}”: priserna kan ha ändrats.`)
+  else if (v === 'uploaded_by_user') out.push('Menyn är uppladdad av en användare och inte bekräftad av restaurangen.')
+  if (menu.some((d) => d.price_estimated)) out.push('Priser märkta ≈ är uppskattade.')
+  if (w.day !== null) { const week = parseHours(r.opening_hours); if (!week?.[w.day]) out.push(`Öppettider saknas: kontrollera att det är öppet på ${DAY_NAMES[w.day]}.`) }
+  if (w.atmosphere.length && !r.atmosphere.length) out.push('Vi saknar uppgifter om stämningen här.')
+  return out
+}
+
+export function rank(catalog: Catalog, w: Wishes, here?: { lat: number; lng: number } | null, limit = 3): Pick[] {
+  const menus = byRestaurant(catalog.dishes), concepts = conceptsByKey(w.concepts), party = Math.max(1, w.party ?? 1, w.vegetarians + w.vegans)
+  const results: { pick: Pick; score: number }[] = []
+  for (const r of catalog.restaurants) {
+    const menu = menus.get(r.id)
+    if (!menu || w.exclude.includes(r.id) || (w.restaurants.length && !w.restaurants.includes(r.id))) continue
+    if (w.cuisines.length && !w.cuisines.some((x) => r.cuisines.includes(x))) continue
+    if (w.district && r.district !== w.district) continue
+    const week = parseHours(r.opening_hours)
+    if (w.day !== null && week && servesDinner(week, w.day) === false) continue
+    let score = (r.rating ?? 0) * 0.6 - WORST.indexOf(freshness(menu).verification) * 0.4
+    const reasons: string[] = []
+    const vibes = w.atmosphere.filter((a) => r.atmosphere.includes(a))
+    score += vibes.length * 3
+    if (vibes.length) reasons.push(`Stämning: ${vibes.map((v) => ATMOSPHERES[v][0].toLowerCase()).join(', ')}`)
+    if (w.cuisines.length) reasons.push(w.cuisines.filter((x) => r.cuisines.includes(x)).map(cuisineLabel).join(', '))
+    const km = here ? distanceKm(here, r) : null
+    if (km !== null) { score -= Math.min(km, 10) * 0.3; reasons.push(km < 1 ? `${Math.round(km * 1000)} m bort` : `${km.toFixed(1).replace('.', ',')} km bort`) }
+    if (r.rating) reasons.push(`Betyg ${String(r.rating).replace('.', ',')} (${r.rating_source})`)
+    const veg = menu.filter((d) => MAIN_CATEGORIES.includes(d.category) && isVegetarian(d))
+    const base = { restaurant_id: r.id, slug: r.slug, name: r.name, caveats: caveatsFor(r, menu, w), party, ...freshness(menu) }
+
+    if (w.intent === 'dish' || w.intent === 'value') {
+      const vegOnly = w.vegans > 0 ? isVegan : w.vegetarians > 0 ? isVegetarian : null
+      const hits = menu.filter((d) => MAIN_CATEGORIES.includes(d.category) || concepts.length).map((d) => ({ d, s: concepts.length ? Math.max(...concepts.map((x) => matchScore(d, x))) : 2 }))
+        .filter(({ d, s }) => s >= 2 && (!vegOnly || vegOnly(d)) && (w.max_dish === null || (d.price !== null && d.price <= w.max_dish)))
+        .sort((a, b) => b.s - a.s || (a.d.price ?? 1e9) - (b.d.price ?? 1e9))
+      if (!hits.length) continue
+      const prices = hits.map((h) => h.d.price).filter((p): p is number => p !== null), mid = median(prices)
+      if (w.intent === 'value') {
+        if (mid === null) continue
+        score = -mid / 25 + (concepts.length ? hits[0].s : 0)
+        reasons.push(`Mittpriset för ${concepts[0]?.label.toLowerCase() ?? 'en huvudrätt'} är ${kr(mid)}`)
+        const byWeight = hits.filter((h) => h.d.portion_grams && h.d.price)
+        if (byWeight.length) reasons.push(`Portionsvikt anges för ${byWeight.length} av ${hits.length} rätter`)
+      } else {
+        score += hits[0].s * 3 + Math.min(hits.length, 5) * 0.5
+        const what = concepts[0]?.label.toLowerCase() ?? (w.vegans ? 'veganska rätter' : 'vegetariska rätter')
+        reasons.push(`${hits.length} ${hits.length === 1 ? 'träff' : 'träffar'} på ${what}${w.max_dish ? ` till högst ${kr(w.max_dish)}` : ''}`)
+      }
+      results.push({ score, pick: { ...base, kind: 'options', reasons, lines: hits.slice(0, 4).map((h) => line(h.d, 1, isVegan(h.d) ? 'vegansk' : isVegetarian(h.d) ? 'vegetarisk' : null)), total: null, per_person: null } })
+      continue
+    }
+    const dinner = composeDinner(menu, w)
+    if (!dinner) continue
+    score += concepts.length ? (dinner.covered.size / concepts.length) * 6 : 0
+    if (concepts.length && !dinner.covered.size) continue
+    const names = concepts.filter((x) => dinner.covered.has(x.key)).map((x) => x.label.toLowerCase())
+    if (names.length) reasons.push(`Har ${names.join(' och ')}`)
+    if (w.vegetarians || w.vegans) { reasons.push(`${veg.length} ${veg.length === 1 ? 'huvudrätt' : 'huvudrätter'} märkta som vegetariska`); score += Math.min(veg.length, 4) * 0.4 }
+    results.push({ score, pick: { ...base, kind: 'dinner', reasons, lines: dinner.lines, total: dinner.total, per_person: dinner.total / party } })
+  }
+  return results.sort((a, b) => b.score - a.score || a.pick.name.localeCompare(b.pick.name)).slice(0, limit).map((x) => x.pick)
+}
+
+export function compareMenus(catalog: Catalog, ids: string[]): CompareRow[] {
+  const menus = byRestaurant(catalog.dishes)
+  return ids.flatMap((id) => {
+    const r = catalog.restaurants.find((x) => x.id === id), menu = menus.get(id)
+    if (!r || !menu) return []
+    const mains = menu.filter((d) => MAIN_CATEGORIES.includes(d.category)), prices = mains.map((d) => d.price).filter((p): p is number => p !== null)
+    return [{ slug: r.slug, name: r.name, dishes: menu.length, main_median: median(prices), main_from: prices.length ? Math.min(...prices) : null, main_to: prices.length ? Math.max(...prices) : null,
+      vegetarian: menu.filter((d) => d.category !== 'drinks' && isVegetarian(d)).length, cuisines: r.cuisines.map(cuisineLabel) }]
+  })
+}
+
+export function describe(w: Wishes): string {
+  const parts: string[] = [], limit = perPersonLimit(w)
+  if (w.party) parts.push(`${w.party} ${w.party === 1 ? 'person' : 'personer'}`)
+  if (w.cuisines.length) parts.push(w.cuisines.map((x) => cuisineLabel(x).toLowerCase()).join(' eller '))
+  if (w.concepts.length) parts.push(conceptsByKey(w.concepts).map((x) => x.label.toLowerCase()).join(' och '))
+  if (w.vegetarians) parts.push(`${w.vegetarians} vegetarian${w.vegetarians > 1 ? 'er' : ''}`)
+  if (w.vegans) parts.push(`${w.vegans} vegan${w.vegans > 1 ? 'er' : ''}`)
+  if (w.max_dish) parts.push(`högst ${kr(w.max_dish)} per rätt`)
+  if (limit && w.intent === 'dinner') parts.push(w.total ? `högst ${kr(w.total)} totalt` : `högst ${kr(limit)} per person`)
+  if (w.atmosphere.length) parts.push(w.atmosphere.map((x) => ATMOSPHERES[x][0].toLowerCase()).join(', '))
+  if (w.district) parts.push(w.district)
+  if (w.day !== null) parts.push(DAY_NAMES[w.day])
+  return parts.join(', ')
+}
+
+export const remember = (w: Wishes, picks: Pick[]): Wishes => {
+  const costs = picks.flatMap((p) => (p.per_person !== null ? [p.per_person] : p.lines.map((l) => l.price).filter((x): x is number => x !== null)))
+  return { ...w, exclude: [], last: picks.length ? { ids: picks.map((p) => p.restaurant_id), cheapest: costs.length ? Math.min(...costs) : null } : w.last }
+}
+
+/** Svarar helt utifrån databasen, utan språkmodell. */
+export function answerWithRules(message: string, before: Wishes | null, catalog: Catalog, here?: { lat: number; lng: number } | null, now = new Date()): Answer {
+  const w = understand(message, before, catalog.restaurants, now), notes: string[] = []
+  const done = (text: string, picks: Pick[] = [], comparison: CompareRow[] = []): Answer => ({ text, picks, comparison, notes, wishes: remember(w, picks), engine: 'rules' })
+  if (!catalog.dishes.length) return done('Det finns inga publicerade menyer i THE TABLE än, så jag kan inte rekommendera något. Jag gissar aldrig på rätter eller priser.')
+  if (w.allergies.length) notes.push(`Du nämnde ${w.allergies.join(', ')}. Menyerna anger sällan alla allergener, så fråga alltid restaurangen innan ni beställer.`)
+  if (w.intent === 'compare') {
+    const rows = compareMenus(catalog, w.restaurants)
+    if (rows.length < 2) return done('Skriv namnen på minst två restauranger som har en meny hos oss, till exempel ”Jämför menyerna på …”.')
+    const cheap = rows.filter((r) => r.main_median !== null).sort((a, b) => a.main_median! - b.main_median!)[0], veg = [...rows].sort((a, b) => b.vegetarian - a.vegetarian)[0]
+    w.last = { ids: w.restaurants, cheapest: null }
+    return done([cheap && `${cheap.name} har lägst mittpris på huvudrätterna, ${kr(cheap.main_median!)}.`, veg.vegetarian ? `${veg.name} har flest rätter märkta som vegetariska (${veg.vegetarian}).` : 'Ingen av menyerna märker ut vegetariska rätter.'].filter(Boolean).join(' '), [], rows)
+  }
+  let known = describe(w)
+  if (!known && !w.restaurants.length) return done('Berätta lite mer: vad är ni sugna på, hur många är ni och vad får det kosta per person?')
+  let picks = rank(catalog, w, here)
+  if (!picks.length && w.exclude.length) return done(`Jag hittar inga fler restauranger som passar (${known}).`)
+  if (!picks.length) {
+    // Släpp ett önskemål i taget och säg exakt vilket. Kost och budget släpps aldrig i tysthet.
+    const loosen: [string, Partial<Wishes>][] = [['stadsdelen', { district: null }], ['vilken rätt det ska vara', { concepts: [] }], ['typen av kök', { cuisines: [] }], ['stadsdel, rätt och kök', { district: null, concepts: [], cuisines: [] }]]
+    for (const [what, patch] of loosen) { picks = rank(catalog, { ...w, ...patch }, here); if (picks.length) { known = describe({ ...w, ...patch }); notes.push(`Ingen meny uppfyllde allt. Jag bortsåg från ${what}.`); break } }
+    if (!picks.length) return done(`Ingen meny vi har uppfyller det här: ${known}. Prova en högre budget eller ett annat kök.${w.vegetarians || w.vegans ? ' Jag räknar bara rätter som menyn själv märker som vegetariska eller veganska.' : ''}`)
+  }
+  const top = picks[0]
+  if (w.intent === 'value') { notes.push('Jag jämför priser. De flesta menyer anger inte portionsstorlek, så mängden mat går inte att jämföra säkert.'); return done(`Lägst prisnivå har ${top.name}.${known ? ` Sökt på: ${known}.` : ''}`, picks) }
+  if (w.intent === 'dish') return done(`${top.name} passar bäst${known ? ` för ${known}` : ''}. ”Bäst” betyder här närmast det du beskrev och lägst pris; smaken kan jag inte bedöma.`, picks)
+  if (!w.courses.includes('drink')) notes.push('Dryck är inte inräknad.')
+  return done(`Jag föreslår ${top.name}: ${kr(top.per_person!)} per person${top.party > 1 ? `, ${kr(top.total!)} totalt` : ''}.${known ? ` Jag utgick från: ${known}.` : ''}`, picks)
+}
