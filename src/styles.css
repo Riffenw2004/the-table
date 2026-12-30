@@ -86,7 +86,7 @@ body:has(.table-bar) .dock { bottom: calc(56px + env(safe-area-inset-bottom)); p
 .versus .price { color: var(--gold); font-size: 19px }
 
 /* Restaurangens meny */
-.restaurant { max-width: 880px; margin: 0 auto; padding-bottom: 60px }
+.restaurant { max-width: 880px; margin: 0 auto; padding-bottom: 60px } .restaurant > .empty { padding-inline: var(--gutter) }
 .hero { padding: 12px var(--gutter) 0; display: grid; gap: 24px } .hero h1 { margin-bottom: 10px; font-size: clamp(40px, 9vw, 72px) } .hero > div:last-child > p { color: var(--soft) }
 .cover.big { aspect-ratio: 16 / 9; max-height: 60vh } .plate.big { aspect-ratio: auto; height: 190px } .plate.big span { font-size: 52px }
 .facts { padding: 22px var(--gutter) 0 } .character { max-width: 38em; margin-bottom: 12px }
