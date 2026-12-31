@@ -128,4 +128,4 @@ body:has(.table-bar) .dock { bottom: calc(56px + env(safe-area-inset-bottom)); p
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important } }
 
 .setting { display: grid; gap: 6px; margin-top: 12px; font-size: 15px; line-height: 1.45 } .setting b { color: var(--gold); font-weight: 500; margin-right: 4px } .setting a { text-decoration: underline; text-underline-offset: 3px; opacity: .75 }
-.settings { display: flex; flex-wrap: wrap; gap: 4px 26px; justify-content: center } .settings a { display: inline-block; padding: 10px 0; font: 400 21px/1.2 var(--display); color: var(--gold) }
+.settings { display: flex; flex-wrap: wrap; gap: 4px 26px } .settings a { display: inline-block; padding: 10px 0; font: 400 21px/1.2 var(--display); color: var(--gold) }
