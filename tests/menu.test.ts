@@ -68,6 +68,27 @@ Vita viner
     const t = 'Kött\nOxfilé tournedos med pepparsås 645 645\nHummer Kanada 1/2 450 :- 1/1 750:-'
     expect(checkAgainstSource(parseMenuText(t), t).flatMap((d) => d.issues)).not.toContain('Priset finns inte i källan')
   })
+  it('klarar fler fel från verkliga restaurangsidor', () => {
+    const d = parseMenuText(`FÖRRÄTTER / STARTERS
+TOAST SKAGEN......................... 235 / stor 345
+Parmesan cheese
+råbiff 205, 1/1 295
+Burgare
+Vegan Vanilla Shake 85:-
+Per 100 g 1160
+kcal 277
+Monday 11 - 14
+Nybrogatan 15
+Nduja / 195 kr
+Dryck
+2024 Petit Chablis, Laroche, France 185 / 875`)
+    expect(d.map((x) => [x.section, x.name, x.price])).toEqual([['FÖRRÄTTER / STARTERS', 'Toast skagen', 235], ['FÖRRÄTTER / STARTERS', 'råbiff', 205],
+      ['Burgare', 'Vegan Vanilla Shake', 85], ['Burgare', 'Nduja', 195], ['Dryck', '2024 Petit Chablis, Laroche, France', 185]])
+  })
+  it('flaggar namn som ser avklippta ut', () => {
+    const t = 'Förrätter\nToast Skagen 195:-\nCarpaccio 185:-\n& Tahitivaniljglass 85:-'
+    expect(checkAgainstSource(parseMenuText(t), t).map((d) => d.issues.length)).toEqual([0, 0, 1])
+  })
   it('sparar båda priserna när menyn anger två', () => expect(by('Husets').price_note).toBe('125/545 kr'))
   it('tar inte årgångar eller telefonnummer för priser', () => { expect(readPrice('Riesling 2021')).toBeNull(); expect(readPrice('Tel 08')).toBeNull(); expect(readPrice('Côte de boeuf 1 295 kr')?.price).toBe(1295) })
   it('"kan fås vegansk" är inte en vegansk rätt', () => expect(parseMenuText('Tacos, kan fås vegansk 145 kr')[0].vegan).toBeNull())

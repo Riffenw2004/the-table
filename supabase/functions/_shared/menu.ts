@@ -19,20 +19,25 @@ export interface DraftDish {
 export const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`´]/g, "'").replace(/\s+/g, ' ').trim()
 
 const HEADINGS: [RegExp, Category][] = [
+  [/\b(wines?|vin(er)?)\b/, 'drinks'],
   [/\b(tillbehor|sides?|side dishes|contorni|saser)\b/, 'sides'],
   [/\b(snacks?|tilltugg|aptitretare|barsnacks|apero|smått)\b/, 'snacks'],
   [/\b(forratt(er)?|starters?|appetizers?|antipast[io]|entrees froides|hors d'oeuvres?|smaratter|sma ratter|mellanratter)\b/, 'starters'],
   [/\b(pasta|pastor|primi)\b/, 'pasta'], [/\b(pizz[ae]r?|pizzor)\b/, 'pizza'],
-  [/\b(sushi|sashimi|maki|nigiri)\b/, 'sushi'], [/\b(burgare|hamburgare|burgers?)\b/, 'burgers'],
+  [/\b(sushi|sashimi|maki|nigiri)\b/, 'sushi'], [/\b(burgare|hamburgare|burgers)\b/, 'burgers'],
   // "Vegan & vegetarian" säger bara att rätten är vegetarisk.
   [/\b(vegetarisk[at]?|vegetarian|vego|gront|verdure)\b/, 'vegetarian'], [/\b(vegansk[at]?|vegan)\b/, 'vegan'],
-  [/\b(grill(at|en|ed)?|kott(ratter)?|meat|steaks?|fran grillen|charkbricka)\b/, 'grill'],
+  [/\b(grill(at|en|ed)?|kott(ratter)?|meat|steaks|fran grillen|charkbricka)\b/, 'grill'],
   [/\b(fisk(ratter)?|skaldjur|seafood|fish|ostron|oysters?|kaviar|caviar|rahbar|raw bar)\b/, 'seafood'],
-  [/\b(efterratt(er)?|dessert(s|er)?|dolci|sott|sweets?|glass|ost(ar)?|cheese)\b/, 'desserts'],
-  [/\b(dryck(er)?|drinks?|vin(er)?|wines?|vitt|rott|rose|ol|beers?|cocktails?|mousserande|champagne|alkoholfritt|kaffe|coffee|avec|drinkar|bubbel|beverages?)\b/, 'drinks'],
+  [/\b(efterratt(er)?|dessert(s|er)?|dolci|sott|sweets?|glass|ostar|cheeses)\b|^ost\b/, 'desserts'],
+  [/\b(dryck(er)?|drinks?|vin(er)?|wines?|vitt|rott|rose|ol|beers?|cocktails?|mousserande|champagne(?!-)|alkoholfritt|kaffe|coffee|avec|drinkar|bubbel|beverages?)\b/, 'drinks'],
   [/\b(avsmakningsmeny|\d-?ratters|set menus?|menyer|tasting menu|sallskapsmeny)\b/, 'set_menus'],
-  [/\b(varmratt(er)?|huvudratt(er)?|mains?|main courses?|secondi|klassiker|classics|varmt|husman(skost)?|sallad(er)?|salads?|brunch|a la carte)\b/, 'mains'],
+  [/\b(varmratt(er)?|huvudratt(er)?|mains|main courses?|secondi|klassiker|classics|varmt|husman(skost)?|sallader|salads|brunch|a la carte)\b|^(sallad|salad|main)$/, 'mains'],
 ]
+const FILLER = /^(&|\/|\||-|–|och|and|the|our|vara|vart|fran|med|with|pa|av|i|a|la|carte|du|jour|dagens|to|for|att|dela)$/
+/** En rubrik består nästan bara av rubrikord. "Parmesan cheese" och "Vegan Vanilla Shake" är rätter, inte rubriker. */
+const looksLikeHeading = (line: string) => !/["“”«»(]|\d+ ?(g|gr|cl|kg)\b/i.test(line)
+  && fold(line).split(/[\s/]+/).filter((w) => w && !FILLER.test(w) && !HEADINGS.some(([re]) => re.test(w))).length <= (/^\p{Ll}/u.test(line) ? 0 : 1)
 export const headingCategory = (text: string): Category | null => HEADINGS.find(([re]) => re.test(fold(text)))?.[1] ?? null
 
 const NUM = String.raw`\d{1,2}[ .\u00a0]\d{3}|\d{2,5}`
@@ -52,6 +57,9 @@ export function readPrice(line: string): PriceHit | null {
     const values = [...sized[0].matchAll(/(?:½|1\/[12]|\d+ ?(?:g|cl|st))\s*\/?\s*(\d{2,5})/gi)].map((m) => Number(m[1])).filter((v) => v >= 10 && v < 20000)
     if (values.length > 1) return { price: Math.min(...values), note: sized[0].trim().replace(/[,/]$/, ''), rest: line.slice(0, sized.index).trim() }
   }
+  // Vinlistor: "2022 Vernaccia, Toscana 195 650 940" är glas, karaff och flaska.
+  const wine = line.match(/^((?:(?:19|20)\d\d|NV)\s\p{L}.*?)\s+(\d{2,4}(?:\s+\d{2,5}){1,3})$/u)
+  if (wine) return { price: Math.min(...wine[2].split(/\s+/).map(Number)), note: wine[2], rest: wine[1].replace(/[\s,]+$/, '') }
   const withUnit = [...line.matchAll(PRICE_WITH_UNIT)]
   // Enda priset är ett tillägg ("+ 715:-"): rättens eget pris står inte här.
   if (withUnit.length && /\+\s*$/.test(line.slice(0, withUnit[0].index))) return null
@@ -69,8 +77,12 @@ export function readPrice(line: string): PriceHit | null {
   if (!values.length) return null
   const bare = !withUnit.length
   if (bare && values.some((v) => (v >= 1900 && v <= 2099))) return null // årtal, t.ex. en vinårgång
+  if (bare && (Math.min(...values) < 20 || /\d\s*[-–]\s*\d{1,2}([.:]\d\d)?\s*$/.test(line))) return null // klockslag, gatunummer, antal
   if (bare && values.length === 2 && values.every((v) => v <= 31)) return null // datum, t.ex. 30/12
   const tail = line.slice(from).trim(), rest = line.slice(0, from).replace(/[\s.…·|–—:-]+$/, '').replace(new RegExp(`\\s+${values[0]}$`), '').trim() // samma pris två gånger
+  // "TOAST SKAGEN .... 235 / stor 345", "råbiff 205, 1/1 295", "30 gr 395 / 60 gr 775": två storlekar.
+  const two = values.length === 1 ? rest.match(/^(.*?)[\s.…]*?\b(\d{2,4})(?:\s*:-)?\s*[,/]\s*(?:stor|hel|liten|halv|1\/[12]|½|\d+ ?(?:g|gr|cl|st))$/i) : null
+  if (two && +two[2] >= 20) return { price: Math.min(+two[2], values[0]), note: line.slice(two[1].length).replace(/^[\s.…]+/, '').replace(/\s+/g, ' '), rest: two[1].replace(/[\s.…·|–—:-]+$/, '').trim() }
   const noteworthy = plus || values.length > 1 || PER_WEIGHT.test(tail)
   return { price: Math.min(...values), note: noteworthy ? tail.replace(/\s+/g, ' ') : null, rest }
 }
@@ -98,6 +110,7 @@ const DISH_HINTS: [RegExp, Category][] = [
   [/\b(spaghetti|tagliatelle|rigatoni|penne|linguine|pappardelle|gnocchi|ravioli|tortellini|carbonara|lasagne|bucatini|orecchiette|pasta)\b/, 'pasta'],
   [/\b(pizza|margherita|calzone)\b/, 'pizza'], [/(burgare|burger)\b/, 'burgers'], [/\b(nigiri|sashimi|maki)\b/, 'sushi'],
 ]
+const VINTAGE = /^(?:(?:19|20)\d\d|NV)\s\p{L}/u, DRINK = /\b(?:spritz|negroni|bellini|mimosa|gin (?:&|och|and) tonic|prosecco|ipa|lager)\b|\d ?cl\b.*%/iu
 /** Placerar rätten: menyns rubrik styr, men en pasta under "Varmrätter" hamnar under Pasta. */
 export function categorize(name: string, section: string | null, sectionCategory: Category | null): Category {
   if (sectionCategory && sectionCategory !== 'mains') return sectionCategory
@@ -107,9 +120,13 @@ export function categorize(name: string, section: string | null, sectionCategory
 const NOISE = /(cookie|öppettid|opening hours|boka bord|book a table|följ oss|follow us|instagram|facebook|©|copyright|integritetspolicy|privacy|nyhetsbrev|newsletter|högrisklivsmedel|kontakt|e-post|@|www\.|https?:|organisationsn|kåpavgift|\btel\b|telefon)/i
 const isShout = (s: string) => /\p{L}/u.test(s) && s === s.toUpperCase()
 
+/** Näringstabeller ("Per 100 g 1160 kJ") är inte rätter. */
+const NUTRITION = /^per (100 ?g|portion)|\bk(cal|j)\b/i
+const skip = (line: string) => NOISE.test(line) || (NUTRITION.test(line) && line.search(PRICE_WITH_UNIT) < 0)
+
 /** Regelbaserad tolkning av menytext. Tar bara med det som står där; osäkra rader hoppas över eller flaggas. */
 export function parseMenuText(text: string): DraftDish[] {
-  const lines = text.split(/\r?\n/).map((l) => l.replace(/[\t\u00a0]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 500)
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/[\u00ad\u200b-\u200d\ufeff]/g, '').replace(/[\t\u00a0]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 500)
   const dishes: DraftDish[] = []
   let section: string | null = null, sectionCategory: Category | null = null, pending: string[] = [], last = null as DraftDish | null
   const add = (name: string, description: string, hit: PriceHit): DraftDish | null => {
@@ -122,10 +139,10 @@ export function parseMenuText(text: string): DraftDish[] {
     const glass = name.match(/^(.{4,}?)\s+(gl|glas|\d+ ?cl)\.?$/i) // "Chablis 15cl 240:-"
     if (glass) { name = glass[1]; if (hit.note) hit.note = `${glass[2]} ${hit.note}` }
     const all = `${name} ${description}`
-    const clean = name.replace(/\s*\((v\+?|ve|vg|veg\.?)\)/gi, '').replace(/[\s.…·|–—:,-]+$/, '').trim()
+    const clean = name.replace(/\s*\((v\+?|ve|vg|veg\.?)\)/gi, '').replace(/^[\s/•·*–—-]+|[\s./…·|–—:,-]+$/g, '').trim()
     if (clean.length < 2 || !/\p{L}{2}/u.test(clean)) return last
     const portion = all.match(/\b(\d{2,4})\s?(?:g|gr|gram)\b/i)
-    const dish: DraftDish = { category: categorize(clean, section, sectionCategory), section, name: isShout(clean) && clean.length > 3 ? clean[0] + clean.slice(1).toLowerCase() : clean,
+    const dish: DraftDish = { category: VINTAGE.test(clean) || (DRINK.test(all) && (!sectionCategory || sectionCategory === 'mains')) ? 'drinks' : categorize(clean, section, sectionCategory), section, name: isShout(clean) && clean.length > 3 ? clean[0] + clean.slice(1).toLowerCase() : clean,
       description: description || null, price: hit.price, price_note: hit.note, ingredients: [], allergens: readAllergens(all), ...dietOf(all),
       portion: portion?.[0] ?? glass?.[2] ?? null, portion_grams: portion ? Number(portion[1]) : null, issues: [] }
     if (sectionCategory === 'vegan') dish.vegan = dish.vegetarian = true
@@ -133,13 +150,13 @@ export function parseMenuText(text: string): DraftDish[] {
     dishes.push(dish)
     return dish
   }
-  const isHeading = (line: string) => line.length <= 40 && !/[,.]/.test(line) && !!headingCategory(line) && (line.split(' ').length <= 4 || isShout(line))
+  const isHeading = (line: string) => line.length <= 40 && !/[,.]/.test(line.replace(/\.$/, '')) && !!headingCategory(line) && looksLikeHeading(line) && (line.split(' ').length <= 4 || isShout(line))
   // Var står beskrivningen när priset har en egen rad? "Namn, pris, beskrivning" känns igen på att första rätten
   // efter en rubrik har en rad före priset medan de följande har två eller fler.
   const first: number[] = [], later: number[] = []
   let gap = 0, fresh = true
   for (const line of lines) {
-    if (isHeading(line) || NOISE.test(line)) { gap = 0; fresh = true; continue }
+    if (isHeading(line) || skip(line)) { gap = 0; fresh = true; continue }
     const hit = readPrice(line)
     if (hit && !hit.rest) { (fresh ? first : later).push(gap); fresh = false }
     gap = hit ? 0 : gap + 1
@@ -147,13 +164,14 @@ export function parseMenuText(text: string): DraftDish[] {
   const share = (xs: number[], ok: (n: number) => boolean) => (xs.length ? xs.filter(ok).length / xs.length : 0)
   const describedAfter = share(first, (n) => n === 1) > 0.5 && share(later, (n) => n >= 2) > 0.5
   const nextIsBare = lines.map(() => false)
-  for (let i = lines.length - 1, bare = false; i >= 0; i--) { nextIsBare[i] = bare; const hit = readPrice(lines[i]); if (hit) bare = !hit.rest; else if (isHeading(lines[i]) || NOISE.test(lines[i])) bare = false }
+  for (let i = lines.length - 1, bare = false; i >= 0; i--) { nextIsBare[i] = bare; const hit = readPrice(lines[i]); if (hit) bare = !hit.rest; else if (isHeading(lines[i]) || skip(lines[i])) bare = false }
 
+  const shouty = lines.filter(isShout).length > lines.length * 0.2
   // Rader som "Serveras med ... 395:-" eller "30g 795:-" har pris men inget namn: namnet står på raden ovanför.
   const nameless = /^(\(|serveras |served |\d+ ?(g|cl|st)$)/i
   let attached = null as DraftDish | null
   for (const [at, line] of lines.entries()) {
-    if (NOISE.test(line)) { pending = []; last = null; continue }
+    if (skip(line)) { pending = []; last = null; continue }
     const hit = readPrice(line)
     if (hit) {
       if (hit.rest && nameless.test(hit.rest) && (pending.length || attached?.description)) {
@@ -168,7 +186,8 @@ export function parseMenuText(text: string): DraftDish[] {
       else if (pending.length) { const [name, ...rest] = pending.slice(-3); last = add(name, rest.join(' '), hit); pending = []; if (!describedAfter) last = null }
       continue
     }
-    if (isHeading(line)) { section = line.replace(/^[\s–—*-]+|[\s–—*-]+$/g, ''); sectionCategory = headingCategory(line); pending = []; last = null; continue }
+    if (isHeading(line)) { section = line.replace(/^[\s–—*-]+|[\s–—*.:-]+$/g, ''); sectionCategory = headingCategory(line); pending = []; last = null; continue }
+    if (isShout(line) && !shouty && line.split(' ').length <= 3 && !/[,&]/.test(line)) { pending = [line]; last = null; continue } // troligen en rubrik vi inte känner igen
     if (last && !last.description && !pending.length && (describedAfter || !nextIsBare[at])) { // beskrivningen står under rätten
       last.description = line; attached = last
       const diet = dietOf(line); last.vegetarian ??= diet.vegetarian; last.vegan ??= diet.vegan; last.allergens ??= readAllergens(line)
@@ -185,6 +204,8 @@ export function checkAgainstSource(dishes: DraftDish[], source: string | null): 
   const seen = new Set<string>()
   const text = source ? fold(source).replace(/[^\p{L}\p{N}]+/gu, ' ') : null
   const numbers = new Set([...((source ?? '').match(/\d+/g) ?? []), ...((source ?? '').replace(/(\d)[ .\u00a0](\d{3})\b/g, '$1$2').match(/\d+/g) ?? [])])
+  const lowercase = dishes.filter((d) => /^\p{Ll}/u.test(d.name)).length > dishes.length / 2 // hela menyn skrivs med gemener
+  const prices = dishes.filter((d) => d.price && d.category !== 'drinks').map((d) => d.price!).sort((a, b) => a - b), high = Math.max(500, 3 * (prices[prices.length >> 1] ?? 500))
   return dishes.map((d) => {
     const issues: string[] = []
     if (text === null) issues.push('Läst från bild: jämför med originalet')
@@ -197,8 +218,10 @@ export function checkAgainstSource(dishes: DraftDish[], source: string | null): 
         if (w.length && w.filter((x) => text.includes(x)).length / w.length < 0.8) issues.push('Beskrivningen avviker från källan')
       }
     }
+    if ((!lowercase && /^\p{Ll}/u.test(d.name)) || /^[^\p{L}\d½"“”'’¡¿]|^\d+([-/]\d+)? ?(st|kg|g|gr|cl|pers|bit(ar)?)(\b|\d)|\b\d{2,4}\s*[,/]|\.{3}|[&,(]$/iu.test(d.name)) issues.push('Namnet ser ofullständigt ut')
     if (d.price === null) issues.push('Pris saknas')
-    else if (d.price > 1500 && !['drinks', 'set_menus'].includes(d.category)) issues.push('Ovanligt högt pris')
+    else if (d.price > Math.min(high, 1500) && !['drinks', 'set_menus'].includes(d.category)) issues.push('Ovanligt högt pris')
+    if (['desserts', 'sides', 'snacks'].includes(d.category) && (d.price ?? 0) > 220) issues.push('Kategorin kan vara fel')
     if (d.price_note) issues.push('Flera priser eller pris per enhet')
     const key = `${fold(d.name)}|${d.price}`
     if (seen.has(key)) issues.push('Dubblett')

@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:db": "scripts/test-db.sh",
-    "check:functions": "deno check supabase/functions/concierge/index.ts supabase/functions/menu-import/index.ts"
+    "check:functions": "deno check --config supabase/functions/deno.json supabase/functions/concierge/index.ts supabase/functions/menu-import/index.ts"
   },
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "^6.0.2",
