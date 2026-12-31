@@ -126,10 +126,23 @@ export function matchScore(dish: Pick<CatalogDish, 'name' | 'description' | 'cat
   return dish.description && concept.strong.test(fold(dish.description)) ? 1 : 0
 }
 const HAS_MEAT = /kyckling(?!fri)|chicken|\blax\b|laxfile|\brakor|scampi|tonfisk|\bbiff\b|oxfile|\blamm|flaskfile|bacon|skinka|salami|kebab(?!krydd)|\bank(a|kott|brost)?\b|flask|\bnot(kott|fars)|\bkott(?!fri)|kalv|entrecote|ryggbiff|chorizo|\brak(a|or)?\b|hummer|\bbeef\b|\bpork\b|\bduck\b|\blamb\b|prawn|shrimp|salmon|\btuna\b/, VEGGIE = /veg|vaxt|plant|beyond|impossible|tofu|oumph|soja|quorn|halloumi|falafel|seitan/
-/** Menyns märkning gäller, men aldrig när rätten själv heter något med kött eller fisk. */
-const plainMeat = (d: { name?: string }) => !!d.name && HAS_MEAT.test(fold(d.name)) && !VEGGIE.test(fold(d.name))
-export const isVegetarian = (d: Pick<CatalogDish, 'vegetarian' | 'vegan' | 'category'> & { name?: string }) => !plainMeat(d) && (d.vegetarian === true || d.vegan === true || d.category === 'vegetarian' || d.category === 'vegan')
-export const isVegan = (d: Pick<CatalogDish, 'vegan' | 'category'> & { name?: string }) => !plainMeat(d) && (d.vegan === true || d.category === 'vegan')
+/** Fler ord för kött och fisk som brukar stå i beskrivningen. */
+const MORE_MEAT = /prosciutto|parma\b|bresaola|salsiccia|pancetta|sardell|ansjovis|anjovis|pepperonikorv|gyros|\bfisk(?!fri)|sikrom|lojrom|musslor|calamari|blackfisk|krabb|\bbeef|\bveal\b|mussels|anchov|\bnduja|guanciale|mortadella|kottfars/
+const CHOICE = /(eller|or|\/|,|:) ?veg|veg\w* ?(eller|or|\/)|vegansk|\bvegan\b|soja|quorn|tofu|plant|vaxt|anamma|fejk|alternativ|\butan (kott|fisk)/
+/** Menyns märkning gäller, men aldrig när rätten själv heter eller beskrivs med kött eller fisk. */
+export const plainMeat = (d: { name?: string; description?: string | null }) => {
+  const name = fold(d.name ?? ''), about = fold(d.description ?? '')
+  if (VEGGIE.test(name)) return false
+  return HAS_MEAT.test(name) || MORE_MEAT.test(name) || ((HAS_MEAT.test(about) || MORE_MEAT.test(about)) && !CHOICE.test(about))
+}
+/** Avdelningen rätten visas under. "Vegetariskt" med kött i beskrivningen är en rubrik som lästes fel. */
+export const shownCategory = (d: Pick<CatalogDish, 'category' | 'name' | 'description'>): Category => {
+  if ((d.category !== 'vegetarian' && d.category !== 'vegan') || !plainMeat(d)) return d.category
+  const s = fold(`${d.name} ${d.description ?? ''}`)
+  return /\bpasta|spaghetti|penne|tagliatelle|lasagne|rigatoni|pastarullar/.test(s) ? 'pasta' : /mozz?arella|tomatsas/.test(s) ? 'pizza' : /sushi|nigiri|maki/.test(s) ? 'sushi' : 'mains'
+}
+export const isVegetarian = (d: Pick<CatalogDish, 'vegetarian' | 'vegan' | 'category'> & { name?: string; description?: string | null }) => !plainMeat(d) && (d.vegetarian === true || d.vegan === true || d.category === 'vegetarian' || d.category === 'vegan')
+export const isVegan = (d: Pick<CatalogDish, 'vegan' | 'category'> & { name?: string; description?: string | null }) => !plainMeat(d) && (d.vegan === true || d.category === 'vegan')
 export const MAIN_CATEGORIES: Category[] = ['mains', 'pasta', 'pizza', 'grill', 'seafood', 'sushi', 'burgers', 'vegetarian', 'vegan']
 /** Huvudrätt: rätt kategori, men inte ostron, löjrom eller annat som menyn själv listar som förrätt eller tillbehör. */
 export const isMain = (d: Pick<CatalogDish, 'category' | 'section'>) => MAIN_CATEGORIES.includes(d.category)

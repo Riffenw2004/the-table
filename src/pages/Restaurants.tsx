@@ -17,7 +17,7 @@ export function Restaurants() {
   const menuOf = (r: FullRestaurant) => r.menus.some((m) => m.status === 'published')
   const shown = data.filter((r) => fold(`${r.name} ${r.district ?? ''} ${r.address ?? ''} ${r.cuisines.map(cuisineLabel).join(' ')}`).includes(fold(q)) && (!withMenu || menuOf(r)) && (!cuisine || r.cuisines.includes(cuisine)) && (!open || openNow(r.opening_hours)))
     .sort((a, b) => here ? (distanceKm(here, a) ?? 1e9) - (distanceKm(here, b) ?? 1e9) : Number(menuOf(b)) - Number(menuOf(a)))
-  return <section className="page">
+  return <section className="page wide">
     <h1>Restauranger</h1>
     <div className="filters">
       <input type="search" aria-label="Sök restaurang eller område" placeholder="Namn, kök eller område" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -30,9 +30,9 @@ export function Restaurants() {
     {!shown.length && <p className="empty">{data.length ? 'Ingen restaurang passar filtren.' : 'Inga restauranger är publicerade än.'}</p>}
     {shown.length > 0 && <p className="quiet small" style={{ marginTop: 18 }}>{shown.length.toLocaleString('sv-SE')} {shown.length === 1 ? 'restaurang' : 'restauranger'}</p>}
     <ul className="places">{shown.slice(0, count).map((r) => { const km = here && distanceKm(here, r), now = openNow(r.opening_hours)
-      return <li key={r.id}><Link to={`/r/${r.slug}`}><Cover name={r.name} images={r.restaurant_images} /><div><h2>{r.name}</h2>
+      return <li key={r.id}><Link to={`/r/${r.slug}`}><Cover name={r.name} images={r.restaurant_images} cuisines={r.cuisines} /><div><h2>{r.name}</h2>
         <p>{[r.cuisines.map(cuisineLabel).join(', '), r.district, r.price_level && '$'.repeat(r.price_level), km != null && `${km.toFixed(1).replace('.', ',')} km`].filter(Boolean).join(' · ')}</p>
-        <p className="quiet small">{menuOf(r) ? 'Meny med priser' : 'Meny saknas än'}{now !== null && (now ? ' · Öppet nu' : ' · Stängt nu')}</p></div></Link></li> })}</ul>
+        <p className="quiet small">{menuOf(r) ? <span className="has">Meny med priser</span> : 'Meny saknas än'}{now !== null && (now ? ' · Öppet nu' : ' · Stängt nu')}</p></div></Link></li> })}</ul>
     {shown.length > count && <p style={{ textAlign: 'center', marginTop: 34 }}><button className="line-button" onClick={() => setCount(count + PAGE)}>Visa fler</button></p>}
   </section>
 }

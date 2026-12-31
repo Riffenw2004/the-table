@@ -10,6 +10,7 @@ import { Restaurants } from './pages/Restaurants.tsx'
 import { RestaurantPage } from './pages/Restaurant.tsx'
 import { Compare } from './pages/Compare.tsx'
 import { TableBar } from './pages/Table.tsx'
+import { ArtDefs } from './art.tsx'
 import { Waiting } from './ui.tsx'
 
 const Admin = lazy(() => import('./admin/Admin.tsx'))
@@ -18,6 +19,7 @@ function App() {
   const { pathname } = useLocation()
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   return <>
+    <ArtDefs />
     <header className="top">
       <Link to="/" className="wordmark" aria-label="THE TABLE, startsida">THE TABLE</Link>
       <nav aria-label="Huvudmeny"><NavLink to="/" end>Concierge</NavLink><NavLink to="/restauranger">Restauranger</NavLink><NavLink to="/jamfor">Jämför</NavLink></nav>

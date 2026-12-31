@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { ATMOSPHERES, cuisineLabel } from '../../supabase/functions/_shared/catalog.ts'
+import { ATMOSPHERES, cuisineLabel, shownCategory } from '../../supabase/functions/_shared/catalog.ts'
 import { DAY_NAMES, formatDay, parseHours, stockholmNow } from '../../supabase/functions/_shared/hours.ts'
 import { CATEGORIES, CATEGORY_KEYS } from '../../supabase/functions/_shared/menu.ts'
 import { addToTable, db, type Dish, FULL, type FullRestaurant, imageUrl, must, table, useLoad } from '../lib.ts'
@@ -23,7 +23,7 @@ export function RestaurantPage() {
   const week = parseHours(r.opening_hours), today = stockholmNow().day, now = openNow(r.opening_hours)
   const map = r.address || r.lat !== null ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.address ? `${r.name} ${r.address} Stockholm` : `${r.lat},${r.lng}`)}` : null
   return <article className="restaurant">
-    <header className="hero"><Cover name={r.name} images={r.restaurant_images} big /><div>
+    <header className="hero"><Cover name={r.name} images={r.restaurant_images} cuisines={r.cuisines} big /><div>
       <h1>{r.name}</h1>
       <p>{[r.cuisines.map(cuisineLabel).join(', '), r.district, r.price_level ? '$'.repeat(r.price_level) : null].filter(Boolean).join(' · ')}</p>
       {r.rating !== null && <p className="quiet">Betyg {String(r.rating).replace('.', ',')} av 5{r.rating_count ? ` (${r.rating_count})` : ''}, enligt {r.rating_source}</p>}
@@ -47,7 +47,7 @@ export function RestaurantPage() {
 
 const ALCOHOL = /vin|wine|öl|beer|cocktail|drink|spritz|champagne|bubb|ipa|lager/i
 function MenuView({ name, dishes, hasDrinks, restaurant, footer, verified, outdated }: { name: string; dishes: Dish[]; hasDrinks: boolean; restaurant: FullRestaurant; footer: React.ReactNode; verified: string | null; outdated: boolean }) {
-  const groups = useMemo(() => CATEGORY_KEYS.map((c) => [c, dishes.filter((d) => d.category === c)] as const).filter(([, d]) => d.length), [dishes])
+  const groups = useMemo(() => CATEGORY_KEYS.map((c) => [c, dishes.filter((d) => shownCategory(d) === c)] as const).filter(([, d]) => d.length), [dishes])
   const t = table.use()
   return <section className="menu" aria-label={name}>
     <h2 className="menu-title">{name}</h2>

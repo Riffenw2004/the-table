@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom'
 import { kr } from '../../supabase/functions/_shared/catalog.ts'
 import type { Answer, Pick } from '../../supabase/functions/_shared/concierge.ts'
 import { callFunction, chat, table, toAppError } from '../lib.ts'
+import { Dish, type Kind, LaidTable } from '../art.tsx'
 import { Price, Provenance } from '../ui.tsx'
 
 const IDEAS = ['Middag för fyra, max 350 kr per person. En är vegetarian.', 'Var hittar jag en bra steak under 300 kr?', 'Vilken restaurang har bäst pasta under 200 kr?', 'Riktigt bra kött och sedan en drink.']
+const CRAVINGS: [string, Kind][] = [['Sushi', 'sushi'], ['Pizza', 'pizza'], ['Pasta', 'pasta'], ['Burgare', 'burger'], ['Steak', 'steak'], ['Ramen', 'ramen'], ['Kebab', 'kebab'], ['Tacos', 'taco'], ['Curry', 'curry'], ['Sallad', 'greens']]
 type Turn = { role: 'user'; content: string } | { role: 'assistant'; content: string; answer: Answer }
 
 export function Concierge() {
@@ -27,12 +29,15 @@ export function Concierge() {
     <textarea aria-label="Skriv till conciergen" value={text} rows={turns.length ? 1 : 2} maxLength={1000} placeholder={turns.length ? 'Fortsätt samtalet' : 'Vi är två, sugna på pasta, högst 300 kr var'} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text) } }} />
     <button className="gold-button" disabled={!text.trim() || !!pending}>Fråga</button>
   </form>
-  if (!turns.length && !pending) return <section className="welcome">
+  if (!turns.length && !pending) return <><LaidTable /><section className="welcome">
     <h1>Vad är ni sugna på i&nbsp;kväll?</h1>
     <p>Berätta hur många ni är och vad det får kosta. Conciergen läser menyerna och föreslår vad ni ska beställa.</p>
     {form}{error && <p className="note" role="alert">{error}</p>}
+    <h2>Jämför priser på en rätt</h2>
+    <ul className="cravings">{CRAVINGS.map(([name, kind]) => <li key={name}><Link to={`/jamfor?q=${name}`}><Dish kind={kind} /><span>{name}</span></Link></li>)}</ul>
+    <h2>Eller börja med en fråga</h2>
     <ul className="ideas">{IDEAS.map((i) => <li key={i}><button onClick={() => ask(i)}>{i}</button></li>)}</ul>
-  </section>
+  </section></>
   return <section className="talk">
     <button className="text-button restart" onClick={() => { chat.set({ turns: [], wishes: null }); setError('') }}>Börja om</button>
     {turns.map((t, i) => t.role === 'user' ? <p key={i} className="said" ref={i === turns.length - 2 && !pending ? latest as any : undefined}>{t.content}</p> : <Reply key={i} answer={t.answer} />)}

@@ -17,14 +17,16 @@ export function Compare() {
   const pick = (s: Sort) => { if (s === 'near' && !here) return locate().then((p) => { setHere(p); setSort('near'); setHint('') }, (e) => setHint(e.message)); setSort(s); setHint('') }
   const km = (d: CatalogDish) => (here && distanceKm(here, d)) ?? null, price = (d: CatalogDish) => d.price ?? 1e9
   const rows = data?.toSorted((a, b) => (sort === 'price' ? 0 : sort === 'rating' ? (b.d.rating ?? -1) - (a.d.rating ?? -1) : sort === 'near' ? (km(a.d) ?? 1e9) - (km(b.d) ?? 1e9) : b.score - a.score) || price(a.d) - price(b.d))
+  const prices = (data ?? []).map((x) => x.d.price).filter((p): p is number => p !== null).sort((a, b) => a - b), spread = prices.length > 7 ? [0.25, 0.5, 0.75].map((q) => prices[Math.floor(prices.length * q)]) : null
   return <section className="page">
     <h1>Jämför en rätt</h1>
     <form className="ask slim" onSubmit={(e: FormEvent) => { e.preventDefault(); search(text) }}><input type="search" aria-label="Vilken rätt vill du jämföra?" placeholder="Cheeseburgare" value={text} onChange={(e) => setText(e.target.value)} /><button className="gold-button">Jämför</button></form>
-    <div className="filters chips">{['Cheeseburgare', 'Pasta', 'Pizza', 'Steak', 'Sushi', 'Råbiff', 'Köttbullar'].map((x) => <button key={x} className="toggle" aria-pressed={q === x} onClick={() => search(x)}>{x}</button>)}</div>
+    <div className="filters chips">{['Cheeseburgare', 'Pasta', 'Pizza', 'Steak', 'Sushi', 'Ramen', 'Råbiff', 'Köttbullar'].map((x) => <button key={x} className="toggle" aria-pressed={q === x} onClick={() => search(x)}>{x}</button>)}</div>
     {error && <Failed error={error} retry={reload} />}
     {q && !data && !error && <Waiting>Läser menyerna</Waiting>}
     {rows && (rows.length ? <>
       <div className="result-head"><p>{rows.length} {rows.length === 1 ? 'rätt' : 'rätter'} på {new Set(rows.map((x) => x.d.restaurant_id)).size === 1 ? '1 restaurang' : `${new Set(rows.map((x) => x.d.restaurant_id)).size} restauranger`}</p><label>Sortera <select value={sort} onChange={(e) => pick(e.target.value as Sort)}>{Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
+      {spread && <dl className="spread"><div><dt>Mittpris</dt><dd>{kr(spread[1])}</dd></div><div><dt>Hälften kostar</dt><dd>{Math.round(spread[0])}–{kr(spread[2])}</dd></div></dl>}
       {hint && <p className="note">{hint}</p>}
       {sort === 'rating' && rows.every((x) => x.d.rating === null) && <p className="note">Inget betyg är inlagt för de här restaurangerna, så listan är sorterad efter pris.</p>}
       <ul className="versus">{rows.slice(0, count).map(({ d }) => <li key={d.id}>{d.image_path && <img src={imageUrl(d.image_path)} alt={d.name} loading="lazy" />}<div>

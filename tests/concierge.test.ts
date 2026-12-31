@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answerWithRules, type Catalog, NO_WISHES, understand } from '../supabase/functions/_shared/concierge.ts'
-import { isVegan } from '../supabase/functions/_shared/catalog.ts'
+import { isVegan, isVegetarian, shownCategory } from '../supabase/functions/_shared/catalog.ts'
 import type { CatalogDish, Restaurant } from '../supabase/functions/_shared/catalog.ts'
 
 // Påhittad testdata. Finns bara här och laddas aldrig in i databasen.
@@ -129,4 +129,11 @@ it('en plats i stan går före lägsta pris, och en stadsdel går före platsen'
   expect(near.wishes.near).toBe('odenplan'); expect(near.picks[0].slug).toBe('nara'); expect(near.picks[0].reasons.join()).toContain('från Odenplan')
   expect(answerWithRules('kebab i Farsta', near.wishes, menu, null, wed).picks[0].slug).toBe('langt')
   expect(answerWithRules('kebab vid medis', null, menu, null, wed).wishes.near).toBe('medborgarplatsen')
+})
+
+it('kött eller fisk i beskrivningen gör att en rätt aldrig räknas som vegetarisk', () => {
+  const veg = (name: string, description: string | null) => isVegetarian({ name, description, category: 'vegetarian', vegetarian: true, vegan: null })
+  expect(veg('Capricciosa', 'Mozzarella, skinka, champinjoner')).toBe(false); expect(veg('Napolitana', 'sardeller, kapris och oliver')).toBe(false)
+  expect(veg('Margherita', 'Tomat, mozzarella, basilika')).toBe(true); expect(veg('Gyoza', 'kyckling eller vegetarisk')).toBe(true); expect(veg('Vegobiff', 'med potatis')).toBe(true)
+  expect(shownCategory({ name: 'Hawaii', description: 'Mozzarella, skinka, ananas', category: 'vegetarian' })).toBe('pizza')
 })
