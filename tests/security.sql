@@ -80,6 +80,14 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b'; set role aut
 select pg_temp.fails($$insert into accolades (restaurant_id, label, year, weight, source_url) values ('10000000-0000-0000-0000-000000000001', 'Egen', 2026, 5, 'https://example.com')$$, 'ägare ger sig själv utmärkelse');
 select pg_temp.is(pg_temp.changed('update accolades set weight = 10'), 0, 'ägare ändrar utmärkelse');
 reset role;
+insert into venue_features (restaurant_id, kind, weight, source_name, source_url) values ('10000000-0000-0000-0000-000000000001', 'view', 5, 'Test', 'https://example.com');
+set role anon;
+select pg_temp.is((select count(*) from venue_features), 1, 'gäst läser platsuppgifter');
+reset role;
+set role authenticated;
+select pg_temp.fails($$insert into venue_features (restaurant_id, kind, weight, source_name, source_url) values ('10000000-0000-0000-0000-000000000001', 'rooftop', 10, 'Egen', 'https://example.com')$$, 'ägare hittar på en utsikt');
+select pg_temp.is(pg_temp.changed('update venue_features set weight = 10'), 0, 'ägare ändrar platsuppgift');
+reset role;
 -- menykontrollen: bara servern, med rätt nyckel
 select pg_temp.fails($$select next_menu_check('fel')$$, 'fel nyckel');
 set role anon; select pg_temp.fails($$select next_menu_check('fel')$$, 'gäst kör kontrollen'); select pg_temp.fails($$select * from price_changes$$, 'gäst läser prislogg'); reset role;

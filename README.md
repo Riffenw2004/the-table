@@ -7,7 +7,7 @@ Hjälper människor i Stockholm att bestämma vad de ska äta: restaurangprofile
 | Del | Var |
 | --- | --- |
 | Appen (React, Vite) | `src/`, publiceras till GitHub Pages av `.github/workflows/publish.yml` |
-| Databas, behörigheter, fillagring (Supabase) | `supabase/migrations/`, grunddata i `supabase/seed.sql` |
+| Databas, behörigheter, fillagring (Supabase) | `supabase/migrations/`, grunddata i `supabase/seed.sql`, utsikter och takbarer med källor i `supabase/seed-venues.sql` |
 | Concierge | `supabase/functions/concierge` |
 | Menyimport (webb, PDF, bild, text) | `supabase/functions/menu-import` |
 | Delad logik: tolkning, matchning, priser | `supabase/functions/_shared` (används av både appen och servern) |

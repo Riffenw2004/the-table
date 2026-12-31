@@ -20,9 +20,20 @@ export interface Restaurant {
   address: string | null; district: string | null; lat: number | null; lng: number | null; opening_hours: string | null
   website: string | null; booking_url: string | null; rating: number | null; rating_source: string | null
   accolades?: Accolade[]
+  venue_features?: Feature[]
 }
 /** Utmärkelse från en namngiven guide. Tom kinds betyder att den gäller hela restaurangen. */
 export interface Accolade { label: string; year: number; kinds: string[]; weight: number; source_url: string }
+
+/** Något särskilt med platsen, till exempel utsikt, enligt en namngiven källa. Utan note finns uppgiften bara i kartdata. */
+export interface Feature { kind: string; note: string | null; weight: number; seasonal: boolean; source_name: string; source_url: string }
+export const FEATURES: Record<string, [string, RegExp]> = {
+  view: ['Utsikt', /\butsikt|\bvyn?\b|\bvyer\b|panorama|skyline|\bview\b/], rooftop: ['Takbar', /\btakbar|takterrass|takrestaurang|\btakpark|roof ?top|sky ?bar|(uppe )?pa (ett |nagot )?tak(et)?\b/],
+  waterfront: ['Vid vattnet', /(vid|intill|nara|pa) (vatten|vattnet|sjon|havet|kajen)\b|sjoutsikt|havsutsikt|sjonara|\bpa en brygga|\bbrygghang/], outdoor: ['Uteservering', /uteserver|uteplats|\bterrass|\bsitta ute|utomhus|\buteb(ar|arer)\b|\b(i|kvalls)sol(en)?\b/],
+  garden: ['Trädgård och park', /\btradgard(en|ar)?\b|innergard|\bi (en |nagon )?park(en)?\b|gronska|lummig/], cocktails: ['Cocktails', /cocktail ?bar|(bra|god|goda|basta?|grym\w*|vassa|kreativa) (drink|cocktail)/],
+  music: ['Livemusik och dj', /live ?musik|\bdj\b|\bdj:s\b|spelar live/],
+}
+export const SOURCED = 1 // vikt 1 är kartdata utan omdöme
 
 export const CUISINES: Record<string, [string, RegExp]> = {
   italian: ['Italienskt', /\bitali|trattoria|osteria/], french: ['Franskt', /\bfransk|french|bistro\b|brasseri/], swedish: ['Svenskt', /\bsvensk|husman|swedish|nordisk/],
@@ -39,7 +50,7 @@ export const cuisineLabel = (key: string) => CUISINES[key]?.[0] ?? key.replace(/
 export const ATMOSPHERES: Record<string, [string, RegExp]> = {
   lively: ['Livligt', /liv(lig|at)|rorelse|\bliv och|fest|stoj|buzz|stamning och folk/], romantic: ['Romantiskt', /romant|dejt|date/], calm: ['Lugnt', /\blugn|tyst|stillsam/],
   cozy: ['Mysigt', /mysig|ombonad|hemtrevlig/], elegant: ['Elegant', /elegant|lyx|exklusiv|fint? stalle|finmiddag/], casual: ['Avslappnat', /avslapp|enkel|casual|kvarterskrog/],
-  bar: ['Bar', /\bdrink(ar|en)?\b|cocktail|\bbar(en)?\b/], outdoor: ['Uteservering', /uteserver|terrass|sitta ute/],
+  bar: ['Bar', /\bdrink(ar|en)?\b|cocktail|\bbar(en)?\b/],
 }
 
 export interface Concept { key: string; label: string; strong: RegExp; weak?: RegExp; categories?: Category[]; terms: string[] }
@@ -87,6 +98,7 @@ const EVERYDAY = new Set(('vilka vilken vilket vilkas alternativ vegetariska veg
   + 'god goda gott godaste bra bast basta stor stora liten lilla hel hela halv kvall ikvall idag imorgon lunch middag brunch frukost person personer kosta kostar max under over runt vill ska att har finns nagon nagot nagra sugen hungrig ata mat ratt ratter stockholm stan city '
   + 'pers rodvin rott vitt vitvin bubbel champagne allergisk allergi fredag lordag sondag mandag tisdag onsdag torsdag treratters treratter tvaratters tvarratters treratters avsmakning trevlig mysig fancy hitta hittar vart veta behover nagonstans restaurangen tips forslag dagens veckans meny menyn restaurang restauranger krog stalle husets klassisk klassiska svensk svenska fransk franska italiensk italienska asiatisk hemlagad hemgjord varm kall farsk grillad stekt tre fyra fem sex sju atta barn barnen tallrik tallrikar var vara mina mamma pappa farsan morsan forratt efterratt '
   + 'huvudratt vegansk veganskt vegan veganer vegetarisk vegetariskt vegetarian vegetarianer vegetariskan drink vin enkel enkelt snabb snabbt lite mycket mer mest gillar alskar tycker kanske garna gott riktigt jattegod alla andra annan annat billig billigt billigare dyr dyrt lyxig nara har dar den det dem ett inte utan med och eller for fran till som man kan jag mig oss ni nu sen sedan '
+  + 'maten dricka dricker dryck dryckerna utsikt utsikten utsikter jattestor jattestort ingenting resturang resturanger platser platserna plats snygg snygga coolt cool haftig haftigt sjuk sjukt vatten vattnet '
   + 'basta bast bra finaste fantastisk fantastiska fantastiskt hyllad hyllade prisbelont prisbelonta michelin unna spelar spela ingen roll pris priset kostnad kostnaden budget budgeten kosta kostar oavsett stan stockholm restaurangen restaurangerna trerattersmiddag trerattersmiddagar tvarattersmiddag middagar saftig hungrig hungriga barnvanligt barnvanliga stalle latt typ kaka gang fyller fira firar halal kosher ute inne helst valfri valfria extra style served with and the special plate menu our från').split(' '))
 export const isEveryday = (word: string) => EVERYDAY.has(word)
 /** Ord ur frågan som kan vara namn på en rätt, som sökmönster för databasen (å, ä och ö matchar vad som helst). */

@@ -197,3 +197,31 @@ describe('vardagligt språk', () => {
     expect(answerWithRules('nåt gott och billigt ikväll', null, own, null, wed).picks.flatMap((p) => p.lines.map((l) => l.name))).not.toContain('Marconamandlar')
   })
 })
+
+describe('platsen: utsikt, takbar och bara något att dricka', () => {
+  const f = (kind: string, weight: number, note: string | null, seasonal = false) => ({ kind, weight, note, seasonal, source_name: 'Testguiden', source_url: 'https://example.com' })
+  const spots: Catalog = { restaurants: [rest('tornet', [], [], { venue_features: [f('view', 10, 'Utsikt över hela stan'), f('rooftop', 8, 'Bar på taket')] }), rest('kajen', [], [], { district: 'Södermalm', venue_features: [f('view', 9, 'Utsikt över kajen'), f('waterfront', 8, 'Vid kajen')] }),
+    rest('sommar', [], [], { venue_features: [f('view', 10, 'Utsikt över viken', true), f('outdoor', 9, 'Stor terrass', true)] }), rest('trottoar', ['italian'], [], { venue_features: [f('outdoor', 1, null)] }), rest('pizzan', ['pizza'], [])],
+    dishes: [dish('pizzan', 'pizza', 'Hawaii', 215), dish('kajen', 'drinks', 'Negroni', 165, { section: 'Cocktails' }), dish('kajen', 'mains', 'Torsk', 295), dish('trottoar', 'pasta', 'Carbonara', 185), dish('trottoar', 'drinks', 'Läsk', 45)],
+    names: [{ name: 'Fri mjukglassbuffé ingår till maten varje måndag', category: 'mains' }, { name: 'Något att dricka', category: 'mains' }] }
+  const go = (m: string, before = null as any, now = wed) => answerWithRules(m, before, spots, null, now)
+  const real = 'Vill ha en riktigt fin resturang med fin utsikt! Maten spelar inte jättestor roll utan vi vill ta något att dricka bara. Vi är 2 personer'
+  it('gästens egen mening ger utsikt och dryck, aldrig pizza', () => {
+    const a = go(real); expect(a.wishes).toMatchObject({ intent: 'place', drinks: 'any', features: ['view'], concepts: [], party: 2 })
+    expect(a.picks.map((p) => p.slug).slice(0, 2).sort()).toEqual(['kajen', 'tornet']); expect(a.picks.some((p) => p.slug === 'pizzan')).toBe(false)
+    expect(a.picks.find((p) => p.slug === 'kajen')!.lines.map((l) => l.name)).toEqual(['Negroni'])
+    expect(a.picks.find((p) => p.slug === 'tornet')).toMatchObject({ lines: [], total: null }); expect(a.picks.find((p) => p.slug === 'tornet')!.caveats.join()).toContain('saknar')
+  })
+  it('säsongsöppet kommer sist på vintern och sägs rakt ut', () => {
+    const a = go(real); expect(a.picks[2].slug).toBe('sommar'); expect(a.picks[2].caveats.join()).toContain('sommarsäsongen')
+    expect(go('Var är bästa utsikten?', null, new Date('2026-07-10T12:00:00Z')).picks.map((p) => p.slug)).toContain('sommar'); expect(go('uteservering för drinkar', null, new Date('2026-07-10T12:00:00Z')).picks[0].slug).toBe('sommar')
+  })
+  it('olika sätt att fråga', () => {
+    for (const [m, features] of [['Bästa takbaren i stan?', ['rooftop']], ['vart kan man sitta vid vattnet och ta en öl', ['waterfront']], ['uteservering för drinkar', ['outdoor']], ['takterrass på söder', ['rooftop']], ['sjuk utsikt', ['view']]] as const) expect(go(m).wishes, m).toMatchObject({ intent: 'place', features })
+  })
+  it('följdfråga behåller platsen, och mat med utsikt är fortfarande en middag', () => {
+    const b = go('på Södermalm då?', go(real).wishes); expect(b.wishes).toMatchObject({ intent: 'place', features: ['view'] }); expect(b.picks.map((p) => p.slug)).toEqual(['kajen'])
+    const c = go('Middag för två med utsikt, max 400 kr per person'); expect(c.wishes.intent).toBe('dinner'); expect(c.picks.map((p) => p.slug)).toEqual(['kajen']); expect(c.notes.join()).toContain('Test tornet')
+    expect(go('pasta med uteservering').picks.map((p) => p.slug)).toEqual(['trottoar'])
+  })
+})

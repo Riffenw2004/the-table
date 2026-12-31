@@ -4,8 +4,8 @@ import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import type Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
-import { answerWithRules, awardFor, type Answer, caveatsFor, type Catalog, compareMenus, describe, drinksFor, freshness, NO_WISHES, type Pick, rank, remember, searchFor, understand, type Wishes } from '../_shared/concierge.ts'
-import { type Accolade, type CatalogDish, conceptFor, cuisineLabel, isVegan, isVegetarian, isWholeDish, kr, matchScore, type Restaurant, VERIFICATION, wordPatterns } from '../_shared/catalog.ts'
+import { answerWithRules, awardFor, featuresFor, rankPlaces, type Answer, caveatsFor, type Catalog, compareMenus, describe, drinksFor, freshness, NO_WISHES, type Pick, rank, remember, searchFor, understand, type Wishes } from '../_shared/concierge.ts'
+import { type Accolade, type CatalogDish, conceptFor, cuisineLabel, type Feature, FEATURES, isVegan, isVegetarian, isWholeDish, kr, matchScore, type Restaurant, VERIFICATION, wordPatterns } from '../_shared/catalog.ts'
 import { fold, type Category } from '../_shared/menu.ts'
 import { aiProblem, allowed, claude, FALLBACK, MODEL, Problem, serve, visitorDb, visitorKey } from '../_shared/server.ts'
 
@@ -16,10 +16,10 @@ const Body = z.object({
 })
 const ids = z.array(z.string().max(60)).max(20), num = z.number().positive().max(100000).nullable()
 const SavedWishes = z.object({
-  intent: z.enum(['dinner', 'dish', 'compare', 'value']), party: z.number().int().min(1).max(40).nullable(), per_person: num, total: num, max_dish: num,
+  intent: z.enum(['dinner', 'dish', 'compare', 'value', 'place']), party: z.number().int().min(1).max(40).nullable(), per_person: num, total: num, max_dish: num,
   cuisines: ids, concepts: ids, vegetarians: z.number().int().min(0).max(40), vegans: z.number().int().min(0).max(40), atmosphere: ids, district: z.string().max(80).nullable(),
   day: z.number().int().min(0).max(6).nullable(), courses: z.array(z.enum(['starter', 'main', 'dessert', 'drink'])).max(4), allergies: ids, restaurants: ids, exclude: ids,
-  near: z.string().max(30).nullish(), with: ids.optional(), drinks: z.enum(['cocktail', 'wine', 'beer']).nullish(), quality: z.boolean().optional(), without: ids.optional(), cheap: z.boolean().optional(), michelin: z.boolean().optional(),
+  near: z.string().max(30).nullish(), with: ids.optional(), drinks: z.enum(['cocktail', 'wine', 'beer', 'any']).nullish(), features: ids.optional(), quality: z.boolean().optional(), without: ids.optional(), cheap: z.boolean().optional(), michelin: z.boolean().optional(),
   last: z.object({ ids, cheapest: z.number().nullable() }),
 })
 
@@ -40,13 +40,21 @@ async function allRestaurants() {
     try { restaurants = await ask<Listed[]>('concierge_restaurants') } catch (e) { if (cache) return cache; throw e }
     const { data } = await visitorDb().from('accolades').select('restaurant_id, label, year, kinds, weight, source_url').limit(1000)
     for (const r of restaurants) r.accolades = ((data ?? []) as (Accolade & { restaurant_id: string })[]).filter((a) => a.restaurant_id === r.id)
+    // Fler än tusen rader delas upp: databasen lämnar högst tusen åt gången.
+    const features: (Feature & { restaurant_id: string })[] = []
+    for (let from = 0; ; from += 1000) {
+      const { data: part } = await visitorDb().from('venue_features').select('restaurant_id, kind, note, weight, seasonal, source_name, source_url').order('id').range(from, from + 999)
+      features.push(...((part ?? []) as typeof features)); if ((part?.length ?? 0) < 1000) break
+    }
+    const byId = new Map(restaurants.map((r) => [r.id, r])); for (const f of features) { const r = byId.get(f.restaurant_id); if (r) (r.venue_features ??= []).push(f) }
     cache = { at: Date.now(), restaurants, menued: new Set(restaurants.filter((r) => r.dishes > 0).map((r) => r.id)) }
   }
   return cache
 }
 /** Läser in menyerna för de restauranger som databasen tycker passar önskemålen. Redan lästa menyer hämtas inte igen. */
 async function readMenus(catalog: Catalog, w: Wishes, here: { lat: number; lng: number } | null, drinks = drinksFor(w)) {
-  const ids = w.restaurants.length ? w.restaurants.slice(0, 12) : await ask<string[]>('concierge_candidates', searchFor(w, here))
+  const ids = w.restaurants.length ? w.restaurants.slice(0, 12) : w.intent === 'place' ? rankPlaces({ ...catalog, dishes: [] }, w, here, 25).map((p) => p.restaurant_id).filter((id) => catalog.menued!.has(id)) : await ask<string[]>('concierge_candidates', searchFor(w, here))
+  if (w.intent === 'place' && w.drinks && !w.restaurants.length && ids.length < 6 && !(w.features ?? []).some((k) => k !== 'cocktails')) for (const id of await ask<string[]>('concierge_candidates', { ...searchFor({ ...w, features: [] }, here), p_bar: true })) if (!ids.includes(id)) ids.push(id)
   // Vill gästen ha det bästa ska de prisade menyerna alltid läsas.
   if (w.quality && !w.restaurants.length) for (const r of catalog.restaurants) if (catalog.menued!.has(r.id) && !ids.includes(r.id) && !w.exclude.includes(r.id) && awardFor(r, w)) ids.push(r.id)
   const have = new Set(catalog.dishes.filter((d) => !drinks || d.category === 'drinks').map((d) => d.restaurant_id)), missing = ids.filter((id) => !have.has(id))
@@ -65,7 +73,7 @@ Fakta kommer bara från verktygen, som läser THE TABLE:s databas. Det du själv
 - Smak kan du inte bedöma själv. Vill gästen ha det bästa går du på fältet awards (utmärkelser från namngivna guider) och säger vilken guide det är. Utan utmärkelse betyder "bäst" bäst passning mot önskemålen, menyn och priset.
 - Säg till om en menys status är "Behöver verifieras" eller "Inaktuell", och om något gästen bad om saknas i uppgifterna, till exempel stämning.
 
-Arbetssätt: börja med plan_dinners när det gäller en middag för ett sällskap, annars search_dishes. Hämta hela menyn med get_menu när du vill sätta ihop något bättre eller jämföra. Föreslå högst tre restauranger, bäst först. Alla i sällskapet ska få mat och budgeten ska hålla.
+Arbetssätt: börja med plan_dinners när det gäller en middag för ett sällskap, annars search_dishes. Vill gästen ha utsikt, takbar, uteservering eller bara något att dricka: börja med find_places. Hämta hela menyn med get_menu när du vill sätta ihop något bättre eller jämföra. Föreslå högst tre restauranger, bäst först. Alla i sällskapet ska få mat och budgeten ska hålla.
 
 Svaret: text är två till fyra meningar på gästens språk, varm och rak, utan uppräkning av rätterna eftersom appen visar dem under texten. Skriv belopp som "245 kr" och bara belopp du fått från ett verktyg eller från gästen. I picks anger du dish_id exakt som du fick dem. kind är "dinner" när raderna är en färdig beställning för sällskapet (quantity = antal att beställa) och "options" när de är alternativ att välja mellan (quantity = 1).
 
@@ -82,7 +90,7 @@ async function answerWithClaude(client: Anthropic, message: string, history: { r
   const menued = catalog.menued!
   const amounts = new Set<number>()
   const show = (d: CatalogDish) => { if (d.price !== null) amounts.add(Math.round(d.price)); return { dish_id: d.id, name: d.name, description: d.description, category: d.category, price: d.price, price_note: d.price_note, estimated: d.price_estimated || undefined, vegetarian: isVegetarian(d) || null, vegan: isVegan(d) || null, allergens: d.allergens, portion: d.portion } }
-  const about = (slug: string) => { const r = bySlug.get(slug)!, menu = catalog.dishes.filter((d) => d.restaurant_id === r.id); return { slug, name: r.name, cuisines: r.cuisines.map(cuisineLabel), district: r.district, atmosphere: r.atmosphere, character: r.character, opening_hours: r.opening_hours, rating: r.rating, awards: r.accolades?.map((a) => `${a.label} ${a.year}`), menu_status: menu.length ? VERIFICATION[freshness(menu).verification] : menued.has(r.id) ? 'Meny finns' : 'Meny saknas', menu_updated: menu.length ? freshness(menu).updated.slice(0, 10) : null } }
+  const about = (slug: string) => { const r = bySlug.get(slug)!, menu = catalog.dishes.filter((d) => d.restaurant_id === r.id); return { slug, name: r.name, cuisines: r.cuisines.map(cuisineLabel), district: r.district, atmosphere: r.atmosphere, character: r.character, opening_hours: r.opening_hours, rating: r.rating, awards: r.accolades?.map((a) => `${a.label} ${a.year}`), place: r.venue_features?.map((f) => `${FEATURES[f.kind]?.[0]}: ${f.note ?? 'finns'} (${f.source_name}${f.seasonal ? ', bara sommar' : ''})`), menu_status: menu.length ? VERIFICATION[freshness(menu).verification] : menued.has(r.id) ? 'Meny finns' : 'Meny saknas', menu_updated: menu.length ? freshness(menu).updated.slice(0, 10) : null } }
   const tools = [
     betaZodTool({ name: 'list_restaurants', description: 'Restauranger i THE TABLE med kök, stadsdel, stämning, öppettider och menystatus. De med meny kommer först; högst 60 visas.', inputSchema: z.object({ query: z.string().nullable().describe('Namn, kök eller stadsdel'), with_menu: z.boolean() }),
       run: ({ query, with_menu }) => { const hits = catalog.restaurants.map((r) => ({ r, menu: menued.has(r.id) })).filter(({ r, menu }) => (menu || !with_menu) && (!query || fold(`${r.name} ${r.district ?? ''} ${r.cuisines.map(cuisineLabel).join(' ')}`).includes(fold(query)))).sort((a, b) => Number(b.menu) - Number(a.menu)); return JSON.stringify({ total: hits.length, restaurants: hits.slice(0, 60).map(({ r }) => about(r.slug)) }) } }),
@@ -101,9 +109,17 @@ async function answerWithClaude(client: Anthropic, message: string, history: { r
         await readMenus(catalog, { ...NO_WISHES, restaurants: [r.id] }, here, 40)
         return JSON.stringify({ ...about(restaurant), dishes: catalog.dishes.filter((d) => d.slug === restaurant).map(show) })
       } }),
-    betaZodTool({ name: 'plan_dinners', description: 'Räknar fram middagar som håller budgeten och ger alla i sällskapet mat, rangordnade. Belopp i kronor.', inputSchema: z.object({ party: z.number().int(), per_person: z.number().nullable(), total: z.number().nullable(), cuisines: z.array(z.string()).describe('t.ex. italian, french, swedish'), wants: z.array(z.string()).describe('rätter eller råvaror, t.ex. pasta, kött'), vegetarians: z.number().int(), vegans: z.number().int(), courses: z.array(z.enum(['starter', 'main', 'dessert', 'drink'])), atmosphere: z.array(z.enum(['lively', 'romantic', 'calm', 'cozy', 'elegant', 'casual', 'bar', 'outdoor'])), restaurants: z.array(z.string()).describe('slugs att begränsa till, annars tom') }),
+    betaZodTool({ name: 'find_places', description: 'Ställen med utsikt, takbar, uteservering, vattenläge, trädgård, bra cocktails eller musik, enligt namngivna källor. Visar drycker med priser när vi har dem.', inputSchema: z.object({ features: z.array(z.enum(Object.keys(FEATURES) as [string, ...string[]])), drinks: z.enum(['cocktail', 'wine', 'beer', 'any']).nullable().describe('sätts när gästen bara vill dricka') }),
       run: async (i) => {
-        const wish: Wishes = { ...w, intent: 'dinner', party: Math.min(Math.max(i.party, 1), 40), per_person: i.per_person, total: i.total, cuisines: i.cuisines, concepts: i.wants.map((x) => conceptFor(x)?.key).filter((x): x is string => !!x), vegetarians: Math.min(Math.max(i.vegetarians, 0), 40), vegans: Math.min(Math.max(i.vegans, 0), 40), courses: i.courses, atmosphere: i.atmosphere, restaurants: i.restaurants.flatMap((s) => bySlug.get(s)?.id ?? []) }
+        const wish: Wishes = { ...w, intent: 'place', features: i.features, drinks: i.drinks, concepts: [], cuisines: [] }
+        await readMenus(catalog, wish, here, 60)
+        const picks = rankPlaces(catalog, wish, here, 6)
+        for (const p of picks) for (const l of p.lines) if (l.price) amounts.add(Math.round(l.price))
+        return picks.length ? JSON.stringify(picks) : 'Inget ställe i databasen har de uppgifterna.'
+      } }),
+    betaZodTool({ name: 'plan_dinners', description: 'Räknar fram middagar som håller budgeten och ger alla i sällskapet mat, rangordnade. Belopp i kronor.', inputSchema: z.object({ party: z.number().int(), per_person: z.number().nullable(), total: z.number().nullable(), cuisines: z.array(z.string()).describe('t.ex. italian, french, swedish'), wants: z.array(z.string()).describe('rätter eller råvaror, t.ex. pasta, kött'), vegetarians: z.number().int(), vegans: z.number().int(), courses: z.array(z.enum(['starter', 'main', 'dessert', 'drink'])), atmosphere: z.array(z.enum(['lively', 'romantic', 'calm', 'cozy', 'elegant', 'casual', 'bar'])), features: z.array(z.enum(Object.keys(FEATURES) as [string, ...string[]])).describe('krav på platsen, annars tom'), restaurants: z.array(z.string()).describe('slugs att begränsa till, annars tom') }),
+      run: async (i) => {
+        const wish: Wishes = { ...w, intent: 'dinner', party: Math.min(Math.max(i.party, 1), 40), per_person: i.per_person, total: i.total, cuisines: i.cuisines, concepts: i.wants.map((x) => conceptFor(x)?.key).filter((x): x is string => !!x), vegetarians: Math.min(Math.max(i.vegetarians, 0), 40), vegans: Math.min(Math.max(i.vegans, 0), 40), courses: i.courses, atmosphere: i.atmosphere, features: i.features, restaurants: i.restaurants.flatMap((s) => bySlug.get(s)?.id ?? []) }
         await readMenus(catalog, wish, here)
         const picks = rank(catalog, wish, here, 5)
         for (const p of picks) for (const n of [p.total, p.per_person, ...p.lines.map((l) => l.price)]) if (n) amounts.add(Math.round(n))
@@ -124,7 +140,8 @@ async function answerWithClaude(client: Anthropic, message: string, history: { r
   const party = Math.min(Math.max(out.party, 1), 40)
   const picks: Pick[] = out.picks.slice(0, 3).flatMap((p): Pick[] => {
     const r = bySlug.get(p.restaurant), lines = r ? p.lines.flatMap((l) => { const d = dishById.get(l.dish_id); return d && d.restaurant_id === r.id ? [{ dish_id: d.id, name: d.name, price: d.price, estimated: d.price_estimated, quantity: out.kind === 'dinner' ? Math.min(Math.max(l.quantity, 1), 40) : 1, note: l.note }] : [] }) : []
-    if (!r || !lines.length) return []
+    if (!r || (!lines.length && !(w.features?.length && featuresFor(r, w).hits.length))) return []
+    if (!lines.length) return [{ restaurant_id: r.id, slug: r.slug, name: r.name, reasons: p.reasons.slice(0, 3), caveats: ['Vi saknar priser för det här stället. Se restaurangens webbplats.'], lines: [], kind: 'options', party, total: null, per_person: null, verification: 'needs_verification', updated: '', source_url: null }]
     const menu = catalog.dishes.filter((d) => d.restaurant_id === r.id), full = out.kind === 'dinner' && lines.every((l) => l.price !== null), total = full ? lines.reduce((s, l) => s + l.price! * l.quantity, 0) : null
     if (total) { amounts.add(Math.round(total)); amounts.add(Math.round(total / party)) }
     return [{ restaurant_id: r.id, slug: r.slug, name: r.name, reasons: p.reasons.slice(0, 3), caveats: [...caveatsFor(r, menu, w), ...(out.kind === 'dinner' && !full ? ['Någon rätt saknar pris, så totalen kan inte räknas ut.'] : [])], lines, kind: out.kind, party, total, per_person: total && total / party, ...freshness(menu) }]

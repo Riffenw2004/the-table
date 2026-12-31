@@ -1,12 +1,12 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { kr } from '../../supabase/functions/_shared/catalog.ts'
+import { FEATURES, kr } from '../../supabase/functions/_shared/catalog.ts'
 import type { Answer, Pick } from '../../supabase/functions/_shared/concierge.ts'
 import { callFunction, chat, table, toAppError } from '../lib.ts'
 import { Dish, type Kind, LaidTable } from '../art.tsx'
 import { Price, Provenance } from '../ui.tsx'
 
-const IDEAS = ['Middag för fyra, max 350 kr per person. En är vegetarian.', 'Var hittar jag en bra steak under 300 kr?', 'Vilken restaurang har bäst pasta under 200 kr?', 'Riktigt bra kött, priset spelar ingen roll.', 'Riktigt bra kött för 500 kr per person.']
+const IDEAS = ['Något att dricka med riktigt fin utsikt.', 'Middag för fyra, max 350 kr per person. En är vegetarian.', 'Var hittar jag en bra steak under 300 kr?', 'Vilken restaurang har bäst pasta under 200 kr?', 'Riktigt bra kött, priset spelar ingen roll.', 'Riktigt bra kött för 500 kr per person.']
 const CRAVINGS: [string, Kind][] = [['Sushi', 'sushi'], ['Pizza', 'pizza'], ['Pasta', 'pasta'], ['Burgare', 'burger'], ['Steak', 'steak'], ['Ramen', 'ramen'], ['Kebab', 'kebab'], ['Tacos', 'taco'], ['Curry', 'curry'], ['Sallad', 'greens']]
 type Turn = { role: 'user'; content: string } | { role: 'assistant'; content: string; answer: Answer }
 
@@ -35,6 +35,8 @@ export function Concierge() {
     {form}{error && <p className="note" role="alert">{error}</p>}
     <h2>Jämför priser på en rätt</h2>
     <ul className="cravings">{CRAVINGS.map(([name, kind]) => <li key={name}><Link to={`/jamfor?q=${name}`}><Dish kind={kind} /><span>{name}</span></Link></li>)}</ul>
+    <h2>Välj ställe efter platsen</h2>
+    <ul className="settings">{Object.entries(FEATURES).map(([k, [label]]) => <li key={k}><Link to={`/restauranger?plats=${k}`}>{label}</Link></li>)}</ul>
     <h2>Eller börja med en fråga</h2>
     <ul className="ideas">{IDEAS.map((i) => <li key={i}><button onClick={() => ask(i)}>{i}</button></li>)}</ul>
   </section></>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { ATMOSPHERES, cuisineLabel, shownCategory } from '../../supabase/functions/_shared/catalog.ts'
+import { ATMOSPHERES, cuisineLabel, FEATURES, shownCategory } from '../../supabase/functions/_shared/catalog.ts'
 import { DAY_NAMES, formatDay, parseHours, stockholmNow } from '../../supabase/functions/_shared/hours.ts'
 import { CATEGORIES, CATEGORY_KEYS } from '../../supabase/functions/_shared/menu.ts'
 import { addToTable, db, type Dish, FULL, type FullRestaurant, imageUrl, must, table, useLoad } from '../lib.ts'
@@ -27,6 +27,7 @@ export function RestaurantPage() {
       <h1>{r.name}</h1>
       <p>{[r.cuisines.map(cuisineLabel).join(', '), r.district, r.price_level ? '$'.repeat(r.price_level) : null].filter(Boolean).join(' · ')}</p>
       {!!r.accolades?.length && <ul className="awards">{[...r.accolades].sort((a, b) => b.weight - a.weight).map((a) => <li key={a.label}><a href={a.source_url} target="_blank" rel="noreferrer">{a.label} {a.year}</a></li>)}</ul>}
+      {!!r.venue_features?.length && <ul className="setting">{[...r.venue_features].sort((a, b) => b.weight - a.weight).map((f) => <li key={f.kind}><b>{FEATURES[f.kind]?.[0] ?? f.kind}</b>{f.note && ` ${f.note}.`}{f.seasonal && ' Bara öppet på sommaren.'} <a href={f.source_url} target="_blank" rel="noreferrer">{f.source_name}</a></li>)}</ul>}
       {r.rating !== null && <p className="quiet">Betyg {String(r.rating).replace('.', ',')} av 5{r.rating_count ? ` (${r.rating_count})` : ''}, enligt {r.rating_source}</p>}
     </div></header>
     <div className="facts">
