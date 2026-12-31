@@ -153,4 +153,10 @@ describe('det bästa, enligt namngivna guider', () => {
   })
   it('billigt kött går på pris och släpper kvalitetskravet', () => { expect(q('billigt kött').picks[0].slug).toBe('billig'); expect(q('något billigare', q('riktigt bra kött för 300 kr per person').wishes).wishes.quality).toBeUndefined() })
   it('bästa restaurangen utan rätt', () => expect(q('Bästa restaurangen i stan, pris spelar ingen roll').picks[0].slug).toMatch(/utanmeny|stjarna/))
+  it('Michelin ger bara restauranger ur Guide Michelin', () => {
+    const m = { ...menu, restaurants: [...menu.restaurants, rest('guide', [], [], { accolades: [award('En stjärna i Guide Michelin', 8)] })] }
+    expect(answerWithRules('Michelin, vi är två', null, m, null, wed).picks.map((p) => p.slug)).toEqual(['guide'])
+  })
+  it('en förrätt räknas inte som steak', () => { const m = { restaurants: menu.restaurants, dishes: [dish('prisad', 'starters', 'Biff tataki', 200), dish('billig', 'grill', 'Entrecôte', 199)] }; expect(answerWithRules('Var hittar jag en bra steak under 300 kr?', null, m, null, wed).picks.map((p) => p.slug)).toEqual(['billig']) })
+  it('ordet vegetarian är en gäst, inte en maträtt', () => { const m = { ...cat, names: [{ name: 'Vegetarian', category: 'pizza' as const }] }; expect(answerWithRules('Middag för fyra, max 350 kr per person. En är vegetarian.', null, m, null, wed).wishes).toMatchObject({ concepts: [], vegetarians: 1 }) })
 })

@@ -18,6 +18,8 @@ export interface Wishes {
   drinks?: DrinkKind | null
   /** Gästen vill ha det bästa: utmärkelser går före lågt pris. */
   quality?: boolean
+  /** Gästen frågar uttryckligen efter Guide Michelin. */
+  michelin?: boolean
   /** Gästen vill äta billigt men har inte sagt någon summa. */
   cheap?: boolean
   last: { ids: string[]; cheapest: number | null }
@@ -141,8 +143,9 @@ export function understand(message: string, before: Wishes | null, restaurants: 
   if (w.per_person && w.intent === 'dish' && !w.max_dish && /per person|\/ ?pers|per pers|per skalle/.test(t)) w.intent = 'dinner'
   if (FREE.test(t)) { w.per_person = null; w.total = null; w.max_dish = null; w.quality = true }
   else if (BEST.test(t)) w.quality = true
+  if (/\bmichelin/.test(t)) w.michelin = true
   if (w.quality && (FREE.test(t) || BEST.test(t))) delete w.cheap
-  if (/\bbillig|prisvar|for pengarna/.test(t)) delete w.quality
+  if (/\bbillig|prisvar|for pengarna/.test(t)) { delete w.quality; if (!/\bmichelin/.test(t)) delete w.michelin }
   if (/\bbillig(t|a|ast|aste)?\b|prisvar/.test(t)) w.cheap = true
   if (/\bbilligare\b/.test(t) && !money.length && w.last.cheapest) { w.per_person = Math.max(50, Math.floor(w.last.cheapest) - 1); w.total = null; w.max_dish = w.intent === 'dish' ? w.per_person : w.max_dish }
   if (/\b(nagot annat|andra forslag|andra restauranger|fler forslag|annan restaurang)\b/.test(t)) w.exclude = w.last.ids
@@ -230,8 +233,8 @@ const BEST = /riktigt (bra|god|gott|goda|fin|fint)|\bbasta?\b|\bfinaste\b|\bgrym
 /** Restaurangens starkaste utmärkelse för det gästen är sugen på. En som gäller just rätten väger tyngre än en allmän. */
 export function awardFor(r: Restaurant, w: Wishes): { award: Accolade; points: number } | null {
   const wants = [...w.concepts, ...w.cuisines]
-  const all = (r.accolades ?? []).filter((a) => !a.kinds.length || !wants.length || a.kinds.some((k) => wants.includes(k)))
-    .map((award) => ({ award, points: award.weight * (wants.length && !award.kinds.length ? 0.4 : 1) }))
+  const all = (r.accolades ?? []).filter((a) => !w.michelin || /michelin/i.test(a.label)).filter((a) => !a.kinds.length || !wants.length || a.kinds.some((k) => wants.includes(k)))
+    .map((award) => ({ award, points: award.weight * (wants.length ? (award.kinds.length ? 1 : 0.4) : award.kinds.length ? 0.7 : 1) }))
   return all.length ? all.reduce((a, b) => (b.points > a.points ? b : a)) : null
 }
 const awardText = (a: Accolade) => `${a.label} ${a.year}`
@@ -259,6 +262,7 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
     let score = (r.rating ?? 0) * 0.6 - WORST.indexOf(freshness(menu).verification) * 0.4
     const reasons: string[] = []
     const honor = awardFor(r, w)
+    if (w.michelin && !honor && !w.restaurants.length) continue
     if (honor) { if (w.quality) score += honor.points * 3; reasons.push(awardText(honor.award)) }
     const vibes = w.atmosphere.filter((a) => r.atmosphere.includes(a))
     score += vibes.length * 3
@@ -281,6 +285,8 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
     if (w.intent === 'dish' || w.intent === 'value') {
       const vegOnly = w.vegans > 0 ? isVegan : w.vegetarians > 0 ? isVegetarian : null
       const hits = menu.filter((d) => w.intent !== 'value' || (forDinner(d) && (d.price ?? 0) >= 70)).filter((d) => isMain(d) || concepts.length).map((d) => ({ d, s: concepts.length ? Math.max(...concepts.map((x) => matchScore(d, x))) : 2 }))
+        // Den som vill ha en köttbit menar inte råbiff eller tataki som förrätt.
+        .filter(({ d }) => !['starters', 'snacks', 'sides'].includes(d.category) || !w.concepts.some((k) => k === 'steak' || k === 'meat'))
         .filter(({ d, s }) => s >= 2 && (!vegOnly || vegOnly(d)) && (w.max_dish === null || (d.price !== null && d.price <= w.max_dish)))
         .map((h) => ({ ...h, s: h.s + withBonus(h.d, w) }))
         // Lunchpriser, barnportioner, lösa bitar och tillbehör kommer sist, även när de är billigast.
@@ -421,6 +427,7 @@ export function answerWithRules(message: string, before: Wishes | null, catalog:
       picks = three
     }
     const best = picks[0]
+    if (best && points(best) && w.concepts.length && !awardFor(catalog.restaurants.find((r) => r.id === best.restaurant_id)!, w)!.award.kinds.length) notes.push(`Utmärkelsen gäller hela restaurangen, inte just ${conceptsByKey(w.concepts).map((x) => x.label.toLowerCase()).join(' och ')}.`)
     if (best && points(best)) return done(`${best.name} är mitt första val${w.concepts.length ? ` för ${conceptsByKey(w.concepts).map((x) => x.label.toLowerCase()).join(' och ')}` : ''}: ${best.reasons.find((x) => catalog.restaurants.find((r) => r.id === best.restaurant_id)?.accolades?.some((a) => awardText(a) === x))}.${best.per_person !== null ? ` Det blir ${kr(best.per_person)} per person.` : ''}${budget ? ` Budgeten är ${w.max_dish ? `högst ${kr(w.max_dish)} per rätt` : `högst ${kr(budget)} per person`}.` : ''}`, picks)
     if (picks.length) notes.push('Ingen av de här har en utmärkelse i de guider vi använder. Jag har gått på meny och pris.')
   }
