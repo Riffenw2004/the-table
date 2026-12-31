@@ -44,7 +44,7 @@ export const CONCEPTS: [RegExp, Concept][] = [
   [/chees\w* ?burg|ostburg/, c('cheeseburger', 'Cheeseburgare', /chees\w* ?burg|ostburg/, ['cheeseburg', 'cheese burg', 'ostburg', 'burg'], undefined, /burg(are|er)/)],
   [/burgare|burger/, c('burger', 'Burgare', /burg(are|er)/, ['burgare', 'burger'], ['burgers'])],
   [/steak|\bbiff|entrecote|oxfile|ryggbiff/, c('steak', 'Steak', MEAT, ['steak', 'entrec', 'ryggbiff', 'oxfil', 'flank', 'rib eye', 'ribeye', 'sirloin', 'bavette', 'tagliata', 'biff', 'boeuf', 'chateaubriand', 'tournedos'])],
-  [/\bkott(?!bull|fri)|\bmeat\b/, c('meat', 'Kött', new RegExp(MEAT.source + '|lamm|flask|\\bpork|\\bbeef|\\bkalv|\\bveal|kottbull|schnitzel|\\bhjort|\\bren(filet|stek)?\\b|\\bvilt|brisket|hogrev|\\boxkind'), ['steak', 'entrec', 'biff', 'oxfil', 'flank', 'lamm', 'fläsk', 'pork', 'beef', 'kalv', 'veal', 'köttbull', 'schnitzel', 'hjort', 'högrev', 'oxkind'], ['grill'])],
+  [/\bkott(?!bull|fri)|\bmeat\b/, c('meat', 'Kött', new RegExp(MEAT.source + '|lamm|flask|\\bpork|\\bbeef|\\bkalv|\\bveal|schnitzel|\\bhjort|\\bren(filet|stek)?\\b|\\bvilt|brisket|hogrev|\\boxkind'), ['steak', 'entrec', 'biff', 'oxfil', 'flank', 'lamm', 'fläsk', 'pork', 'beef', 'kalv', 'veal', 'köttbull', 'schnitzel', 'hjort', 'högrev', 'oxkind'], ['grill'])],
   [/pasta|spagh?etti|carbonara|tagliatelle|gnocchi|lasagne/, c('pasta', 'Pasta', /pasta|spagh?etti|tagliatell|rigaton|penne|linguin|pappardell|gnocchi|raviol|tortellin|carbonara|lasagn|bucatin|orecchiett|cacio e pepe|bolognes|mafald|casarecc|paccheri|tagliolin/, ['pasta', 'spaghetti', 'tagliatell', 'rigaton', 'penne', 'linguin', 'pappardell', 'gnocchi', 'raviol', 'tortellin', 'carbonara', 'lasagn', 'bucatin', 'tagliolin', 'cacio'], ['pasta'])],
   [/pizz/, c('pizza', 'Pizza', /pizz|margh?erit|calzone|napoletan|capricciosa/, ['pizza', 'margherita', 'margarita', 'calzone', 'capricciosa'], ['pizza'])],
   [/sushi|nigiri|sashimi|\bmaki/, c('sushi', 'Sushi', /sushi|nigiri|sashimi|\bmaki|uramaki|chirashi/, ['sushi', 'nigiri', 'sashimi', 'maki'], ['sushi'])],
@@ -76,6 +76,9 @@ export function conceptFor(query: string): Concept | null {
 export function matchScore(dish: Pick<CatalogDish, 'name' | 'description' | 'category'>, concept: Concept): number {
   if (dish.category === 'drinks') return 0
   const name = fold(dish.name)
+  // Råbiff är inte en steak, och en pizza som heter "Cacio e pepe" är inte pasta.
+  if ((concept.key === 'steak' && /rabiff|tartar/.test(name)) || (concept.key === 'pasta' && dish.category === 'pizza')) return 0
+  if (concept.key === 'meat' && /kottbull|meatball/.test(name)) return 2
   if (concept.strong.test(name)) return ['sides', 'desserts'].includes(dish.category) ? 1 : 3
   if (concept.categories?.includes(dish.category) || concept.weak?.test(name)) return 2
   return dish.description && concept.strong.test(fold(dish.description)) ? 1 : 0
@@ -83,6 +86,9 @@ export function matchScore(dish: Pick<CatalogDish, 'name' | 'description' | 'cat
 export const isVegetarian = (d: Pick<CatalogDish, 'vegetarian' | 'vegan' | 'category'>) => d.vegetarian === true || d.vegan === true || d.category === 'vegetarian' || d.category === 'vegan'
 export const isVegan = (d: Pick<CatalogDish, 'vegan' | 'category'>) => d.vegan === true || d.category === 'vegan'
 export const MAIN_CATEGORIES: Category[] = ['mains', 'pasta', 'pizza', 'grill', 'seafood', 'sushi', 'burgers', 'vegetarian', 'vegan']
+/** Huvudrätt: rätt kategori, men inte ostron, löjrom eller annat som menyn själv listar som förrätt eller tillbehör. */
+export const isMain = (d: Pick<CatalogDish, 'category' | 'section'>) => MAIN_CATEGORIES.includes(d.category)
+  && !/forratt|starter|antipast|smaratt|smaserv|gourmandis|ostrich|\blojrom|caviar|kaviar|cavial|\bostron|^(ra ?)?skaldjur$|\bra(w|h)? ?bar\b/.test(fold(d.section ?? ''))
 export function distanceKm(a: { lat: number; lng: number }, b: { lat: number | null; lng: number | null }): number | null {
   if (b.lat === null || b.lng === null) return null
   const r = Math.PI / 180, x = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2

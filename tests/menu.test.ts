@@ -123,3 +123,8 @@ describe('öppettider', () => {
   })
   it('gissar aldrig på okänd syntax', () => { expect(parseHours('Mo-Su 17:00+')).toBeNull(); expect(parseHours('')).toBeNull() })
 })
+
+it('en blandad rubrik gör inte fisken vegetarisk', () => {
+  const dishes = parseMenuText('FISK & VEGETARISKT\nGrillad piggvar 545\nVEGETARISKT\nSvamprisotto 255')
+  expect(dishes.map((d) => [d.category, !!d.vegetarian])).toEqual([['seafood', false], ['vegetarian', true]])
+})

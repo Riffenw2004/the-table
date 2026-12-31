@@ -38,7 +38,12 @@ const FILLER = /^(&|\/|\||-|–|och|and|the|our|vara|vart|fran|med|with|pa|av|i|
 /** En rubrik består nästan bara av rubrikord. "Parmesan cheese" och "Vegan Vanilla Shake" är rätter, inte rubriker. */
 const looksLikeHeading = (line: string) => !/["“”«»(]|\d+ ?(g|gr|cl|kg)\b/i.test(line)
   && fold(line).split(/[\s/]+/).filter((w) => w && !FILLER.test(w) && !HEADINGS.some(([re]) => re.test(w))).length <= (/^\p{Ll}/u.test(line) ? 0 : 1)
-export const headingCategory = (text: string): Category | null => HEADINGS.find(([re]) => re.test(fold(text)))?.[1] ?? null
+const DIET: Category[] = ['vegetarian', 'vegan']
+/** "Fisk & vegetariskt" gör inte fisken vegetarisk: en blandad rubrik räknas som den andra delen. */
+export const headingCategory = (text: string): Category | null => {
+  const hits = HEADINGS.filter(([re]) => re.test(fold(text))).map(([, c]) => c)
+  return DIET.includes(hits[0]) ? hits.find((c) => c === 'seafood' || c === 'grill') ?? hits[0] : hits[0] ?? null
+}
 
 const NUM = String.raw`\d{1,2}[ .\u00a0]\d{3}|\d{2,5}`
 const UNIT = String.raw`(?:kr\b|kronor\b|sek\b|:-|:–|;-|,-)`

@@ -66,3 +66,21 @@ describe('svarar från menyerna', () => {
   })
   it('tom databas ger inga påhitt', () => expect(answerWithRules('pasta', null, { restaurants: cat.restaurants, dishes: [] })).toMatchObject({ picks: [] }))
 })
+
+it('lunchrätter, barnportioner och snaps per cl föreslås inte till middag', () => {
+  const menu: Catalog = { restaurants: [rest('krog', [], [])], dishes: [
+    dish('krog', 'pizza', 'Lunchpizza', 145, { section: 'Lunch' }), dish('krog', 'burgers', 'Barnburgare', 89), dish('krog', 'pizza', 'Margherita', 165),
+    dish('krog', 'drinks', 'Akvavit', 29, { price_note: 'per cl' }), dish('krog', 'drinks', 'Cola', 35, { section: 'Läsk & vatten' }), dish('krog', 'drinks', 'Negroni', 155)] }
+  const names = answerWithRules('Middag för 2 personer med en drink', null, menu, null, wed).picks[0].lines.map((l) => l.name)
+  expect(names).toEqual(['Margherita', 'Negroni'])
+})
+
+it('ostron räknas inte som huvudrätt, råbiff inte som steak och en pizza inte som pasta', () => {
+  const menu: Catalog = { restaurants: [rest('hav', [], [])], dishes: [
+    dish('hav', 'seafood', 'Ostron', 65, { section: 'Skaldjur' }), dish('hav', 'seafood', 'Halstrad gös', 395, { section: 'Varmrätter' }), dish('hav', 'mains', 'Råbiff', 185),
+    dish('hav', 'grill', 'Ryggbiff', 295), dish('hav', 'pizza', 'Lunchpizza Cacio e pepe', 145)] }
+  const q = (m: string) => answerWithRules(m, null, menu, null, wed)
+  expect(q('Var hittar jag en bra steak under 300 kr?').picks[0].lines.map((l) => l.name)).toEqual(['Ryggbiff'])
+  expect(q('Bäst pasta under 200 kr?').notes.join()).toContain('bortsåg från vilken rätt')
+  expect(q('Vilken restaurang ger mest mat för pengarna?').picks[0].lines.some((l) => l.name === 'Ostron')).toBe(false)
+})
