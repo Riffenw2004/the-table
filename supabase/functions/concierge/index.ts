@@ -25,18 +25,25 @@ const SavedWishes = z.object({
 
 let cache: { at: number; catalog: Catalog } | null = null
 async function loadCatalog(): Promise<Catalog> {
-  if (cache && Date.now() - cache.at < 60_000) return cache.catalog
+  if (cache && Date.now() - cache.at < 600_000) return cache.catalog
   const db = visitorDb()
+  // Högst 1 000 rader per svar, så sidorna hämtas parallellt. Flaskviner och annan dyr dryck behövs inte för ett middagsförslag.
   const all = async (table: string, columns: string) => {
-    const rows: unknown[] = []
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await db.from(table).select(columns).order('id').range(from, from + 999)
+    const page = async (n: number) => {
+      let q = db.from(table).select(columns).order('id').range(n * 1000, n * 1000 + 999)
+      if (table === 'dish_catalog') q = q.or('category.neq.drinks,price.lte.250')
+      const { data, error } = await q
       if (error) throw error
-      rows.push(...data); if (data.length < 1000) return rows
+      return data as unknown[]
+    }
+    const rows: unknown[] = []
+    for (let n = 0; ; n += 8) {
+      const parts = await Promise.all(Array.from({ length: 8 }, (_, i) => page(n + i)))
+      rows.push(...parts.flat()); if (parts.at(-1)!.length < 1000) return rows
     }
   }
   const [restaurants, dishes] = await Promise.all([
-    all('restaurants', 'id,slug,name,character,atmosphere,cuisines,price_level,address,district,lat,lng,opening_hours,website,booking_url,rating,rating_source'), all('dish_catalog', '*')])
+    all('restaurants', 'id,slug,name,character,atmosphere,cuisines,price_level,address,district,lat,lng,opening_hours,website,booking_url,rating,rating_source'), all('dish_catalog', 'id,menu_id,restaurant_id,category,section,name,description,price,price_note,price_estimated,ingredients,allergens,vegetarian,vegan,portion,portion_grams,sort,menu_name,source_url,content_updated_at,prices_verified_at,verification,slug,restaurant_name,address,district,lat,lng,rating,rating_source')])
   cache = { at: Date.now(), catalog: { restaurants, dishes } as Catalog }
   return cache.catalog
 }

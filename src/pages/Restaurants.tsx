@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom'
 import { CUISINES, cuisineLabel, distanceKm } from '../../supabase/functions/_shared/catalog.ts'
 import { isOpen, parseHours, stockholmNow } from '../../supabase/functions/_shared/hours.ts'
 import { fold } from '../../supabase/functions/_shared/menu.ts'
-import { allRows, db, FULL, type FullRestaurant, locate, useLoad } from '../lib.ts'
+import { allRows, db, type FullRestaurant, locate, useLoad } from '../lib.ts'
 import { Cover, Failed, Waiting } from '../ui.tsx'
 
 export const openNow = (hours: string | null) => { const w = parseHours(hours); return w && isOpen(w, stockholmNow()) }
 const PAGE = 48
 export function Restaurants() {
-  const { data, error, reload } = useLoad(() => allRows<FullRestaurant>((a, b) => db.from('restaurants').select(FULL).eq('status', 'published').order('name').order('id').range(a, b)), [])
+  const { data, error, reload } = useLoad(() => allRows<FullRestaurant>((a, b) => db.from('restaurants').select('id, slug, name, cuisines, district, address, price_level, lat, lng, opening_hours, restaurant_images(id, path, alt, credit, sort), menus(status)').eq('status', 'published').order('name').order('id').range(a, b)), [])
   const [q, setQ] = useState(''), [cuisine, setCuisine] = useState(''), [open, setOpen] = useState(false), [withMenu, setWithMenu] = useState(false), [count, setCount] = useState(PAGE), [here, setHere] = useState<{ lat: number; lng: number } | null>(null), [hint, setHint] = useState('')
   const cuisines = useMemo(() => [...new Set(data?.flatMap((r) => r.cuisines))].sort((a, b) => cuisineLabel(a).localeCompare(cuisineLabel(b), 'sv')), [data])
   if (error) return <section className="page"><Failed error={error} retry={reload} /></section>
