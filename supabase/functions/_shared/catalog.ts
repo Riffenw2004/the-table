@@ -78,7 +78,7 @@ export function matchScore(dish: Pick<CatalogDish, 'name' | 'description' | 'cat
   const name = fold(dish.name)
   // Råbiff är inte en steak, och en pizza som heter "Cacio e pepe" är inte pasta.
   if ((concept.key === 'steak' && /rabiff|tartar/.test(name)) || (concept.key === 'pasta' && dish.category === 'pizza')) return 0
-  if (concept.key === 'meat' && /kottbull|meatball/.test(name)) return 2
+  if (concept.key === 'meat' && /kottbull|meatball|rabiff|tartar/.test(name)) return 2
   if (concept.strong.test(name)) return ['sides', 'desserts'].includes(dish.category) ? 1 : 3
   if (concept.categories?.includes(dish.category) || concept.weak?.test(name)) return 2
   return dish.description && concept.strong.test(fold(dish.description)) ? 1 : 0

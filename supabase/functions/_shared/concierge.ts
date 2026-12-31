@@ -107,7 +107,7 @@ const forDinner = (d: CatalogDish) => !isLunch(d) && !KIDS.test(fold(d.name))
 /** Sätter ihop en middag av rätter som finns i menyn. Null om menyn inte räcker till för sällskapet eller budgeten. */
 export function composeDinner(menu: CatalogDish[], w: Wishes): { lines: Line[]; total: number; covered: Set<string> } | null {
   const party = Math.max(1, w.party ?? 1, w.vegetarians + w.vegans), limit = w.total ?? (w.per_person !== null ? w.per_person * party : Infinity)
-  const cocktail = (d: CatalogDish) => d.category !== 'drinks' || /cocktail|drink|aperiti|spritz|gin & tonic/.test(fold(d.section ?? '')) || /negroni|martini|spritz|gin tonic/.test(fold(d.name))
+  const cocktail = (d: CatalogDish) => d.category !== 'drinks' || (!/alkoholfri|bricka/.test(fold(d.name)) && /cocktail|drink|aperiti|spritz|gin & tonic/.test(fold(d.section ?? '')) || /negroni|martini|spritz|gin tonic/.test(fold(d.name)))
   const hasCocktails = w.atmosphere.includes('bar') && menu.some((d) => d.category === 'drinks' && d.price !== null && cocktail(d))
   const pool = menu.filter(priced).filter((d) => !hasCocktails || cocktail(d)).filter(forDinner).filter((d) => w.max_dish === null || d.price <= w.max_dish)
   const mains = pool.filter((d) => isMain(d) && d.price >= 60).sort((a, b) => a.price - b.price)
