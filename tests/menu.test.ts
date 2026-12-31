@@ -156,6 +156,7 @@ describe('tillägg och hela portioner', () => {
     for (const x of [d('Glutenfri pasta', 25, 'sides'), d('Extra tillbehör', 25), d('Crunchy ravioli', 49, 'starters'), d('Barnpasta', 85, 'pasta', 'Barnmeny'), d('Pasta al limone', 39)]) expect(isWholeDish(x, pasta), x.name).toBe(false)
     for (const x of [d('Carbonara', 179), d('Pasta Bolognese', 99), d('Pasta i vitlökssås', 145), d('Dagens pasta', null)]) expect(isWholeDish(x, pasta), x.name).toBe(true)
     expect(isWholeDish(d('Hamburgare', 65, 'burgers'), burger)).toBe(true)
+    expect(isWholeDish(d('Oreoburger', 69, 'desserts'), burger)).toBe(false)
     expect(isWholeDish(d('Hamburgerdressing', 20, 'sides'), burger)).toBe(false)
   })
 })

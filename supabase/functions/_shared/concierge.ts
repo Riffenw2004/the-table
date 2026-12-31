@@ -234,6 +234,9 @@ const DRINKS: Record<DrinkKind, [string, RegExp]> = {
   wine: ['vin', /\bvin(er)?\b|\bwine|rott|vitt|rose|mousserande|champagne|cava|prosecco|riesling|chardonnay|pinot|chianti|rioja/],
   beer: ['öl', /\b(fat|flask)?ol\b|\bbeer|lager|\bipa\b|\bale\b|pilsner|stout|\bapa\b/],
 }
+const SHARED = /tapas|\bmeze|pintxo|raciones|smaratter|small plates/
+const sharesPlates = (r: Restaurant, menu: CatalogDish[], mid: number) => SHARED.test(fold(r.name)) || (mid < 130 && r.cuisines.some((c) => c === 'spanish' || c === 'greek'))
+  || menu.filter((d) => SHARED.test(fold(d.section ?? ''))).length >= menu.length * 0.2
 const small = (d: CatalogDish) => !forDinner(d) || (d.price ?? 99) < 60
 const withBonus = (d: CatalogDish, w: Wishes) => { if (!w.with?.length) return 0; const text = fold(`${d.name} ${d.description ?? ''}`); return (w.with.filter((x) => text.includes(x)).length / w.with.length) * 2 }
 
@@ -310,7 +313,8 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
       if (!small(hits[0].d)) { const meals = hits.filter((h) => !((h.d.price ?? 99) < 60)); if (meals.length) hits.splice(0, hits.length, ...meals) }
       const prices = hits.map((h) => h.d.price).filter((p): p is number => p !== null), mid = median(prices)
       if (w.intent === 'value') {
-        if (mid === null) continue
+        // Tapas och meze: man behöver flera rätter, så priset per rätt säger inget om vad middagen kostar.
+        if (mid === null || (!concepts.length && sharesPlates(r, menu, mid))) continue
         score = -mid / 25 + (concepts.length ? hits[0].s : 0)
         reasons.push(`Mittpriset för ${concepts[0]?.label.toLowerCase() ?? 'en huvudrätt'} är ${kr(mid)}`)
         const byWeight = hits.filter((h) => h.d.portion_grams && h.d.price)

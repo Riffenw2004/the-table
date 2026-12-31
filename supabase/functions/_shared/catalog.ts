@@ -157,7 +157,7 @@ const PORTION_FROM: Record<string, number> = { pasta: 75, pizza: 75, steak: 100,
 /** En hel portion för en vuxen, så att jämförelser gäller samma sak. */
 export const isWholeDish = (d: Pick<CatalogDish, 'name' | 'price' | 'category' | 'section'>, concept?: Concept) => {
   const from = concept ? PORTION_FROM[concept.key] : undefined
-  return !isExtra(d) && !CHILD.test(fold(`${d.name} ${d.section ?? ''}`)) && !(from && (d.category === 'sides' || (d.price !== null && d.price < (d.category === 'starters' || d.category === 'snacks' ? Math.max(from, 75) : from))))
+  return !isExtra(d) && !CHILD.test(fold(`${d.name} ${d.section ?? ''}`)) && !(from && (d.category === 'sides' || d.category === 'desserts' || (d.price !== null && d.price < (d.category === 'starters' || d.category === 'snacks' ? Math.max(from, 75) : from))))
 }
 /** Huvudrätt: rätt kategori, men inte ostron, löjrom eller annat som menyn själv listar som förrätt eller tillbehör. */
 export const isMain = (d: Pick<CatalogDish, 'category' | 'section'> & { name?: string; price?: number | null }) => MAIN_CATEGORIES.includes(d.category)
