@@ -102,3 +102,16 @@ it('lax med farsan i city: rätten släpps aldrig i tysthet', () => {
   expect(answerWithRules('Jag vill äta piccata', null, menu, null, wed).picks[0].lines[0].name).toBe('Vitello piccata')
   expect(answerWithRules('Sugen på fondue', null, menu, null, wed).text).toContain('fondue')
 })
+
+describe('många menyer', () => {
+  const base = cat.restaurants[0], place = (id: string) => ({ ...base, id, slug: id, name: `Krog ${id}`, cuisines: [], district: null })
+  const menu = { restaurants: [place('s1'), place('s2')], dishes: [
+    dish('s1', 'sushi', 'Lax Sushi', 18), dish('s1', 'sushi', 'Mellan sushi 11 bitar', 140), dish('s1', 'vegetarian', 'Lax poké bowl', 149), dish('s1', 'pizza', 'Capricciosa', 120, { description: 'skinka, svamp' }),
+    dish('s2', 'pizza', 'Parma', 180, { description: 'lufttorkad skinka, ruccola' }), dish('s2', 'pizza', 'Margherita', 130), dish('s2', 'vegetarian', 'Svamprisotto', 190),
+  ] }
+  const q = (m: string) => answerWithRules(m, null, menu, null, wed)
+  it('lösa sushibitar föreslås inte som måltid', () => expect(q('Var finns sushi?').picks[0].lines.map((l) => l.name)).toEqual(['Mellan sushi 11 bitar']))
+  it('lax är aldrig vegetariskt', () => expect(q('Vilka restauranger har bra vegetariska alternativ?').picks.map((p) => p.slug)).toEqual(['s2']))
+  it('tar hänsyn till vad rätten ska vara med', () => expect(q('pizza med lufttorkad skinka').picks[0].lines[0].name).toBe('Parma'))
+  it('säger var en rätt saknas även när bara ett urval är läst', () => expect(answerWithRules('sugen på ramen', null, { ...menu, dishes: [], names: [], menued: new Set(['s1', 's2']) }, null, wed).text).toContain('Ingen av de 2 menyer'))
+})

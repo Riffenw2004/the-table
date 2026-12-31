@@ -19,7 +19,7 @@ const SavedWishes = z.object({
   intent: z.enum(['dinner', 'dish', 'compare', 'value']), party: z.number().int().min(1).max(40).nullable(), per_person: num, total: num, max_dish: num,
   cuisines: ids, concepts: ids, vegetarians: z.number().int().min(0).max(40), vegans: z.number().int().min(0).max(40), atmosphere: ids, district: z.string().max(80).nullable(),
   day: z.number().int().min(0).max(6).nullable(), courses: z.array(z.enum(['starter', 'main', 'dessert', 'drink'])).max(4), allergies: ids, restaurants: ids, exclude: ids,
-  near: z.enum(['city']).nullish(),
+  near: z.enum(['city']).nullish(), with: ids.optional(),
   last: z.object({ ids, cheapest: z.number().nullable() }),
 })
 

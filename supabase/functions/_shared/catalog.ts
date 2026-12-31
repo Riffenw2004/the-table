@@ -80,7 +80,8 @@ export const CONCEPTS: [RegExp, Concept][] = [
   [/skaldjur|seafood|\braek|\brak(or|a)\b/, c('shellfish', 'Skaldjur', /skaldjur|\brak(or|a)?\b|hummer|lobster|krabb|crab|mussl|mussel|ostron|oyster|havskraft|scampi|shrimp|prawn/, ['skaldjur', 'räk', 'hummer', 'lobster', 'krabb', 'mussl', 'ostron', 'havskräft', 'scampi', 'shrimp', 'prawn'], ['seafood'])],
   [/\bfisk|\bfish/, c('fish', 'Fisk', /fisk|\bfish|\blax|salmon|torsk|\bcod\b|roding|\bgos\b|tonfisk|tuna|piggvar|halleflundra|sill|stromming|havsabborre/, ['fisk', 'fish', 'lax', 'salmon', 'torsk', 'cod', 'röding', 'gös', 'tonfisk', 'tuna', 'piggvar', 'hälleflundra', 'sill', 'strömming'], ['seafood'])],
 ]
-const EVERYDAY = new Set(('god goda gott godaste bra bast basta stor stora liten lilla hel hela halv kvall ikvall idag imorgon lunch middag brunch frukost person personer kosta kostar max under over runt vill ska att har finns nagon nagot nagra sugen hungrig ata mat ratt ratter stockholm stan city '
+const EVERYDAY = new Set(('vilka vilken vilket vilkas alternativ vegetariska vegetarisk veganska glutenfri glutenfritt glutenfria laktosfri laktosfritt laktosfria cocktail cocktails drinkar drinks romantisk romantiskt romantiska lugnt livligt mysigt avslappnat nagot saker sak samma tjejen killen frun sambon polare vanner '
+  + 'god goda gott godaste bra bast basta stor stora liten lilla hel hela halv kvall ikvall idag imorgon lunch middag brunch frukost person personer kosta kostar max under over runt vill ska att har finns nagon nagot nagra sugen hungrig ata mat ratt ratter stockholm stan city '
   + 'pers rodvin rott vitt vitvin bubbel champagne allergisk allergi fredag lordag sondag mandag tisdag onsdag torsdag treratters treratter tvaratters tvarratters treratters avsmakning trevlig mysig fancy hitta hittar vart veta behover nagonstans restaurangen tips forslag dagens veckans meny menyn restaurang restauranger krog stalle husets klassisk klassiska svensk svenska fransk franska italiensk italienska asiatisk hemlagad hemgjord varm kall farsk grillad stekt tre fyra fem sex sju atta barn barnen tallrik tallrikar var vara mina mamma pappa farsan morsan forratt efterratt '
   + 'huvudratt vegansk veganskt vegetarisk vegetariskt drink vin enkel enkelt snabb snabbt lite mycket mer mest gillar alskar tycker kanske garna gott riktigt jattegod alla andra annan annat billig billigt billigare dyr dyrt lyxig nara har dar den det dem ett inte utan med och eller for fran till som man kan jag mig oss ni nu sen sedan '
   + 'ute inne helst valfri valfria extra style served with and the special plate menu our från').split(' '))
@@ -116,13 +117,19 @@ export function matchScore(dish: Pick<CatalogDish, 'name' | 'description' | 'cat
   // Råbiff är inte en steak, och en pizza som heter "Cacio e pepe" är inte pasta.
   if ((concept.key === 'steak' && /rabiff|tartar/.test(name)) || (concept.key === 'pasta' && dish.category === 'pizza')) return 0
   if ((concept.key === 'fish' || concept.key === 'seafood') && !concept.strong.test(name) && /ostron|oyster|ostrich|antipast|caviar|kaviar/.test(name)) return 1
+  // "Biff balti" är en gryta, "Grillad biff" en steak.
+  if (concept.key === 'steak' && /\bbiff\b/.test(name) && !/grill|rydberg|rabiff|stekt|planka|steak/.test(name) && !MEAT.test(name.replace(/\bbiff\b/g, ''))) return 2
+  if (/\b(sauce|dressing|dipp?|sas|majo|majonnas|aioli)$/.test(name) && !/ med /.test(name)) return 1
   if (concept.key === 'meat' && /kottbull|meatball|rabiff|tartar/.test(name)) return 2
   if (concept.strong.test(name)) return ['sides', 'desserts'].includes(dish.category) ? 1 : 3
   if (concept.categories?.includes(dish.category) || concept.weak?.test(name)) return 2
   return dish.description && concept.strong.test(fold(dish.description)) ? 1 : 0
 }
-export const isVegetarian = (d: Pick<CatalogDish, 'vegetarian' | 'vegan' | 'category'>) => d.vegetarian === true || d.vegan === true || d.category === 'vegetarian' || d.category === 'vegan'
-export const isVegan = (d: Pick<CatalogDish, 'vegan' | 'category'>) => d.vegan === true || d.category === 'vegan'
+const HAS_MEAT = /kyckling(?!fri)|chicken|\blax\b|laxfile|\brakor|scampi|tonfisk|\bbiff\b|oxfile|\blamm|flaskfile|bacon|skinka|salami|kebab(?!krydd)/, VEGGIE = /veg|tofu|oumph|soja|quorn|halloumi|falafel|seitan/
+/** Menyns märkning gäller, men aldrig när rätten själv heter något med kött eller fisk. */
+const plainMeat = (d: { name?: string }) => !!d.name && HAS_MEAT.test(fold(d.name)) && !VEGGIE.test(fold(d.name))
+export const isVegetarian = (d: Pick<CatalogDish, 'vegetarian' | 'vegan' | 'category'> & { name?: string }) => !plainMeat(d) && (d.vegetarian === true || d.vegan === true || d.category === 'vegetarian' || d.category === 'vegan')
+export const isVegan = (d: Pick<CatalogDish, 'vegan' | 'category'> & { name?: string }) => !plainMeat(d) && (d.vegan === true || d.category === 'vegan')
 export const MAIN_CATEGORIES: Category[] = ['mains', 'pasta', 'pizza', 'grill', 'seafood', 'sushi', 'burgers', 'vegetarian', 'vegan']
 /** Huvudrätt: rätt kategori, men inte ostron, löjrom eller annat som menyn själv listar som förrätt eller tillbehör. */
 export const isMain = (d: Pick<CatalogDish, 'category' | 'section'>) => MAIN_CATEGORIES.includes(d.category)
