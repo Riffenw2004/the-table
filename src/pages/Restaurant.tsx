@@ -26,6 +26,7 @@ export function RestaurantPage() {
     <header className="hero"><Cover name={r.name} images={r.restaurant_images} cuisines={r.cuisines} big /><div>
       <h1>{r.name}</h1>
       <p>{[r.cuisines.map(cuisineLabel).join(', '), r.district, r.price_level ? '$'.repeat(r.price_level) : null].filter(Boolean).join(' · ')}</p>
+      {!!r.accolades?.length && <ul className="awards">{[...r.accolades].sort((a, b) => b.weight - a.weight).map((a) => <li key={a.label}><a href={a.source_url} target="_blank" rel="noreferrer">{a.label} {a.year}</a></li>)}</ul>}
       {r.rating !== null && <p className="quiet">Betyg {String(r.rating).replace('.', ',')} av 5{r.rating_count ? ` (${r.rating_count})` : ''}, enligt {r.rating_source}</p>}
     </div></header>
     <div className="facts">
@@ -34,6 +35,7 @@ export function RestaurantPage() {
       <dl>
         <div><dt>Adress</dt><dd>{map ? <a href={map} target="_blank" rel="noreferrer">{r.address ?? 'Visa på kartan'}</a> : 'Uppgift saknas'}</dd></div>
         <div><dt>Öppettider</dt><dd>{week ? <details><summary>{now === null ? 'Se tider' : now ? 'Öppet nu' : 'Stängt nu'}, i dag {formatDay(week[today])}</summary><table><tbody>{week.map((s, i) => <tr key={i} className={i === today ? 'today' : ''}><th>{DAY_NAMES[i]}</th><td>{formatDay(s)}</td></tr>)}</tbody></table></details> : r.opening_hours ?? 'Uppgift saknas'}</dd></div>
+        <div><dt>Omdömen</dt><dd><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${r.name} ${r.address ?? r.district ?? ''} Stockholm`)}`} target="_blank" rel="noreferrer">Läs på Google</a></dd></div>
         {r.phone && <div><dt>Telefon</dt><dd><a href={`tel:${r.phone.replace(/[^+\d]/g, '')}`}>{r.phone}</a></dd></div>}
       </dl>
       <div className="actions">{r.booking_url && <a className="gold-button" href={r.booking_url} target="_blank" rel="noreferrer">Boka bord</a>}{r.website && <a className="line-button" href={r.website} target="_blank" rel="noreferrer">Restaurangens webbplats</a>}</div>

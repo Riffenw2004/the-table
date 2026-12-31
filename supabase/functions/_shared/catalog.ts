@@ -19,7 +19,10 @@ export interface Restaurant {
   id: string; slug: string; name: string; character: string | null; atmosphere: string[]; cuisines: string[]; price_level: number | null
   address: string | null; district: string | null; lat: number | null; lng: number | null; opening_hours: string | null
   website: string | null; booking_url: string | null; rating: number | null; rating_source: string | null
+  accolades?: Accolade[]
 }
+/** Utmärkelse från en namngiven guide. Tom kinds betyder att den gäller hela restaurangen. */
+export interface Accolade { label: string; year: number; kinds: string[]; weight: number; source_url: string }
 
 export const CUISINES: Record<string, [string, RegExp]> = {
   italian: ['Italienskt', /\bitali|trattoria|osteria/], french: ['Franskt', /\bfransk|french|bistro\b|brasseri/], swedish: ['Svenskt', /\bsvensk|husman|swedish|nordisk/],
@@ -84,7 +87,7 @@ const EVERYDAY = new Set(('vilka vilken vilket vilkas alternativ vegetariska veg
   + 'god goda gott godaste bra bast basta stor stora liten lilla hel hela halv kvall ikvall idag imorgon lunch middag brunch frukost person personer kosta kostar max under over runt vill ska att har finns nagon nagot nagra sugen hungrig ata mat ratt ratter stockholm stan city '
   + 'pers rodvin rott vitt vitvin bubbel champagne allergisk allergi fredag lordag sondag mandag tisdag onsdag torsdag treratters treratter tvaratters tvarratters treratters avsmakning trevlig mysig fancy hitta hittar vart veta behover nagonstans restaurangen tips forslag dagens veckans meny menyn restaurang restauranger krog stalle husets klassisk klassiska svensk svenska fransk franska italiensk italienska asiatisk hemlagad hemgjord varm kall farsk grillad stekt tre fyra fem sex sju atta barn barnen tallrik tallrikar var vara mina mamma pappa farsan morsan forratt efterratt '
   + 'huvudratt vegansk veganskt vegetarisk vegetariskt drink vin enkel enkelt snabb snabbt lite mycket mer mest gillar alskar tycker kanske garna gott riktigt jattegod alla andra annan annat billig billigt billigare dyr dyrt lyxig nara har dar den det dem ett inte utan med och eller for fran till som man kan jag mig oss ni nu sen sedan '
-  + 'ute inne helst valfri valfria extra style served with and the special plate menu our från').split(' '))
+  + 'basta bast bra finaste fantastisk fantastiska fantastiskt hyllad hyllade prisbelont prisbelonta michelin unna spelar pris priset ute inne helst valfri valfria extra style served with and the special plate menu our från').split(' '))
 export const isEveryday = (word: string) => EVERYDAY.has(word)
 /** Ord ur frågan som kan vara namn på en rätt, som sökmönster för databasen (å, ä och ö matchar vad som helst). */
 export const wordPatterns = (text: string) => [...new Set(fold(text).split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !EVERYDAY.has(x)).map((x) => (x.length > 5 ? x.replace(/(arna|erna|orna|en|et|ar|er|or|n)$/, '') : x).replace(/[aoe]/g, '_')).filter((x) => x.replace(/_/g, '').length >= 2))].slice(0, 12)

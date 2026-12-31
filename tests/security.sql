@@ -70,4 +70,14 @@ reset role;
 select pg_temp.is((select count(*) from restaurant_members), 2, 'godkänt anspråk ger medlemskap');
 update menus set prices_verified_at = now() - interval '200 days' where status = 'published';
 select pg_temp.is((select count(*) from dish_catalog where verification = 'outdated'), 2, 'gamla priser blir inaktuella');
+-- utmärkelser: alla läser, bara admin skriver
+insert into accolades (restaurant_id, label, year, weight, source_url) values ('10000000-0000-0000-0000-000000000001', 'Test', 2026, 5, 'https://example.com');
+set role anon;
+select pg_temp.is((select count(*) from accolades), 1, 'gäst läser utmärkelser');
+select pg_temp.fails($$insert into accolades (restaurant_id, label, year, weight, source_url) values ('10000000-0000-0000-0000-000000000001', 'Egen', 2026, 5, 'https://example.com')$$, 'gäst ger utmärkelse');
+reset role;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b'; set role authenticated;
+select pg_temp.fails($$insert into accolades (restaurant_id, label, year, weight, source_url) values ('10000000-0000-0000-0000-000000000001', 'Egen', 2026, 5, 'https://example.com')$$, 'ägare ger sig själv utmärkelse');
+select pg_temp.is(pg_temp.changed('update accolades set weight = 10'), 0, 'ägare ändrar utmärkelse');
+reset role;
 \echo Säkerhetstester: OK

@@ -6,7 +6,7 @@ import { callFunction, chat, table, toAppError } from '../lib.ts'
 import { Dish, type Kind, LaidTable } from '../art.tsx'
 import { Price, Provenance } from '../ui.tsx'
 
-const IDEAS = ['Middag för fyra, max 350 kr per person. En är vegetarian.', 'Var hittar jag en bra steak under 300 kr?', 'Vilken restaurang har bäst pasta under 200 kr?', 'Riktigt bra kött och sedan en drink.']
+const IDEAS = ['Middag för fyra, max 350 kr per person. En är vegetarian.', 'Var hittar jag en bra steak under 300 kr?', 'Vilken restaurang har bäst pasta under 200 kr?', 'Riktigt bra kött, priset spelar ingen roll.', 'Riktigt bra kött för 500 kr per person.']
 const CRAVINGS: [string, Kind][] = [['Sushi', 'sushi'], ['Pizza', 'pizza'], ['Pasta', 'pasta'], ['Burgare', 'burger'], ['Steak', 'steak'], ['Ramen', 'ramen'], ['Kebab', 'kebab'], ['Tacos', 'taco'], ['Curry', 'curry'], ['Sallad', 'greens']]
 type Turn = { role: 'user'; content: string } | { role: 'assistant'; content: string; answer: Answer }
 
@@ -63,10 +63,10 @@ function Suggestion({ pick: p }: { pick: Pick }) {
   return <article className="card-menu">
     <h3><Link to={`/r/${p.slug}`}>{p.name}</Link></h3>
     {p.reasons.length > 0 && <p className="quiet">{p.reasons.join('. ')}.</p>}
-    <ul className="lines">{p.lines.map((l, i) => <li key={i}><span className="dish-name">{p.kind === 'dinner' && l.quantity > 1 ? `${l.quantity} × ` : ''}{l.name}{l.note && <span className="mark">{l.note}</span>}</span><i /><Price value={l.price === null ? null : l.price * (p.kind === 'dinner' ? l.quantity : 1)} estimated={l.estimated} /></li>)}</ul>
+    {p.lines.length > 0 && <ul className="lines">{p.lines.map((l, i) => <li key={i}><span className="dish-name">{p.kind === 'dinner' && l.quantity > 1 ? `${l.quantity} × ` : ''}{l.name}{l.note && <span className="mark">{l.note}</span>}</span><i /><Price value={l.price === null ? null : l.price * (p.kind === 'dinner' ? l.quantity : 1)} estimated={l.estimated} /></li>)}</ul>}
     {p.total !== null && <p className="total"><span>{p.party > 1 ? `${kr(p.per_person!)} per person` : 'Summa'}</span><b>{kr(p.total)}</b></p>}
     {p.caveats.map((c) => <p key={c} className="note">{c}</p>)}
-    <Provenance verification={p.verification} updated={p.updated} source={p.source_url} />
-    <div className="actions">{p.kind === 'dinner' && <button className="gold-button" onClick={take} disabled={taken}>{taken ? 'På ditt bord' : 'Välj middagen'}</button>}<Link className="line-button" to={`/r/${p.slug}`}>Se hela menyn</Link></div>
+    {p.lines.length > 0 && <Provenance verification={p.verification} updated={p.updated} source={p.source_url} />}
+    <div className="actions">{p.kind === 'dinner' && <button className="gold-button" onClick={take} disabled={taken}>{taken ? 'På ditt bord' : 'Välj middagen'}</button>}<Link className="line-button" to={`/r/${p.slug}`}>{p.lines.length ? 'Se hela menyn' : 'Visa restaurangen'}</Link></div>
   </article>
 }

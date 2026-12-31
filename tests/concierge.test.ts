@@ -137,3 +137,20 @@ it('kött eller fisk i beskrivningen gör att en rätt aldrig räknas som vegeta
   expect(veg('Margherita', 'Tomat, mozzarella, basilika')).toBe(true); expect(veg('Gyoza', 'kyckling eller vegetarisk')).toBe(true); expect(veg('Vegobiff', 'med potatis')).toBe(true)
   expect(shownCategory({ name: 'Hawaii', description: 'Mozzarella, skinka, ananas', category: 'vegetarian' })).toBe('pizza')
 })
+
+describe('det bästa, enligt namngivna guider', () => {
+  const award = (label: string, weight: number, kinds: string[] = []) => ({ label, year: 2026, kinds, weight, source_url: 'https://example.com' })
+  const menu: Catalog = { restaurants: [rest('billig', [], []), rest('prisad', [], [], { accolades: [award('Plats 69', 8, ['steak', 'meat'])] }), rest('utanmeny', [], [], { accolades: [award('Topp 10', 10, ['steak', 'meat'])] }), rest('stjarna', [], [], { accolades: [award('Tre stjärnor', 10)] })],
+    dishes: [dish('billig', 'grill', 'Entrecôte', 199), dish('prisad', 'grill', 'Entrecôte', 445), dish('prisad', 'grill', 'Ryggbiff', 290)] }
+  const q = (m: string, before = null as any) => answerWithRules(m, before, menu, null, wed)
+  it('när priset inte spelar roll väljs den högst rankade, även utan meny, men utan påhittade priser', () => {
+    const a = q('Jag vill ha riktigt bra kött, priset spelar ingen roll')
+    expect(a.picks.map((p) => p.slug).slice(0, 2)).toEqual(['utanmeny', 'prisad']); expect(a.picks[0]).toMatchObject({ lines: [], total: null }); expect(a.text).toContain('Topp 10 2026'); expect(a.picks.some((p) => p.slug === 'stjarna')).toBe(false)
+  })
+  it('med budget väljs den prisade som ryms i den', () => {
+    const a = q('riktigt bra kött för 300kr/person'); expect(a.picks[0]).toMatchObject({ slug: 'prisad', per_person: 290 }); expect(a.notes.join()).toContain('utanmeny')
+    expect(q('riktigt bra kött för 200 kr per person').picks[0].slug).toBe('billig')
+  })
+  it('billigt kött går på pris och släpper kvalitetskravet', () => { expect(q('billigt kött').picks[0].slug).toBe('billig'); expect(q('något billigare', q('riktigt bra kött för 300 kr per person').wishes).wishes.quality).toBeUndefined() })
+  it('bästa restaurangen utan rätt', () => expect(q('Bästa restaurangen i stan, pris spelar ingen roll').picks[0].slug).toMatch(/utanmeny|stjarna/))
+})

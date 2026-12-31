@@ -11,7 +11,7 @@ export interface Menu { id: string; restaurant_id: string; name: string; status:
 export interface FullRestaurant extends Restaurant { phone: string | null; rating_count: number | null; data_source: string | null; status: 'draft' | 'published' | 'archived'; restaurant_images: RestaurantImage[]; menus: Menu[] }
 export type Dish = Omit<CatalogDish, 'menu_name' | 'source_url' | 'content_updated_at' | 'prices_verified_at' | 'verification' | 'slug' | 'restaurant_name' | 'address' | 'district' | 'lat' | 'lng' | 'rating' | 'rating_source'> & { image_credit: string | null }
 export interface MenuImport { id: string; restaurant_id: string; method: string; source_url: string | null; source_file: string | null; extractor: 'claude' | 'rules' | null; raw_text: string | null; items: DraftDish[]; warnings: string[]; status: string; error: string | null; created_at: string }
-export const FULL = '*, restaurant_images(*), menus(*, current_verification)'
+export const FULL = '*, accolades(label, year, kinds, weight, source_url), restaurant_images(*), menus(*, current_verification)'
 
 export const imageUrl = (path: string) => (/^https:/.test(path) ? path : db.storage.from('images').getPublicUrl(path).data.publicUrl)
 export const date = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' })
