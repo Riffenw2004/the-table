@@ -62,7 +62,7 @@ function MenuView({ name, dishes, hasDrinks, restaurant, footer, verified, outda
           {d.description && <p>{d.description}</p>}
           {(d.vegetarian || d.price_note || d.portion || d.allergens || (!d.description && d.ingredients.length > 0)) && <p className="details"><Marks {...d} />{!d.description && d.ingredients.length > 0 && <span>{d.ingredients.join(', ')}</span>}{d.price_note && <span>{d.price_note}</span>}{d.portion && <span>{d.portion}</span>}{d.allergens && <span>Allergener: {d.allergens.join(', ') || 'inga angivna'}</span>}</p>}
         </li> })}</ul></section>)}
-    {!hasDrinks && <p className="quiet small center">Dryckeslistan ingick inte i den inlästa menyn. Fråga restaurangen om vin, öl och drinkar.</p>}
+    {!hasDrinks && <p className="quiet small center">Alla drycker finns inte med här. Fråga restaurangen om vin, öl och drinkar.</p>}
     <p className="quiet small center">Uppgifter om allergener visas bara när menyn anger dem. Fråga alltid restaurangen.</p>
   </section>
 }
