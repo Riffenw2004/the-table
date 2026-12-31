@@ -159,4 +159,6 @@ describe('det bästa, enligt namngivna guider', () => {
   })
   it('en förrätt räknas inte som steak', () => { const m = { restaurants: menu.restaurants, dishes: [dish('prisad', 'starters', 'Biff tataki', 200), dish('billig', 'grill', 'Entrecôte', 199)] }; expect(answerWithRules('Var hittar jag en bra steak under 300 kr?', null, m, null, wed).picks.map((p) => p.slug)).toEqual(['billig']) })
   it('ordet vegetarian är en gäst, inte en maträtt', () => { const m = { ...cat, names: [{ name: 'Vegetarian', category: 'pizza' as const }] }; expect(answerWithRules('Middag för fyra, max 350 kr per person. En är vegetarian.', null, m, null, wed).wishes).toMatchObject({ concepts: [], vegetarians: 1 }) })
+  it('"spelar ingen roll" är inte sushirullar', () => { const m = { ...menu, dishes: [...menu.dishes, dish('billig', 'sushi', 'California roll', 150)], names: [{ name: 'California roll', category: 'sushi' as const }] }
+    const a = answerWithRules('Bästa restaurangen i stan, pris spelar ingen roll', null, m, null, wed); expect(a.wishes.concepts).toEqual([]); expect(a.picks[0].slug).toBe('stjarna') })
 })
