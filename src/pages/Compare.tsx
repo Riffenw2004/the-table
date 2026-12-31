@@ -24,7 +24,7 @@ export function Compare() {
     {error && <Failed error={error} retry={reload} />}
     {q && !data && !error && <Waiting>Läser menyerna</Waiting>}
     {rows && (rows.length ? <>
-      <div className="result-head"><p>{rows.length} {rows.length === 1 ? 'rätt' : 'rätter'} på {new Set(rows.map((x) => x.d.restaurant_id)).size} restauranger</p><label>Sortera <select value={sort} onChange={(e) => pick(e.target.value as Sort)}>{Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
+      <div className="result-head"><p>{rows.length} {rows.length === 1 ? 'rätt' : 'rätter'} på {new Set(rows.map((x) => x.d.restaurant_id)).size === 1 ? '1 restaurang' : `${new Set(rows.map((x) => x.d.restaurant_id)).size} restauranger`}</p><label>Sortera <select value={sort} onChange={(e) => pick(e.target.value as Sort)}>{Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
       {hint && <p className="note">{hint}</p>}
       {sort === 'rating' && rows.every((x) => x.d.rating === null) && <p className="note">Inget betyg är inlagt för de här restaurangerna, så listan är sorterad efter pris.</p>}
       <ul className="versus">{rows.map(({ d }) => <li key={d.id}>{d.image_path && <img src={imageUrl(d.image_path)} alt={d.name} loading="lazy" />}<div>

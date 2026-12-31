@@ -202,7 +202,7 @@ export function rank(catalog: Catalog, w: Wishes, here?: { lat: number; lng: num
     if (concepts.length && !dinner.covered.size) continue
     const names = concepts.filter((x) => dinner.covered.has(x.key)).map((x) => x.label.toLowerCase())
     if (names.length) reasons.push(`Har ${names.join(' och ')}`)
-    if (w.vegetarians || w.vegans) { reasons.push(`${veg.length} ${veg.length === 1 ? 'huvudrätt' : 'huvudrätter'} märkta som vegetariska`); score += Math.min(veg.length, 4) * 0.4 }
+    if (w.vegetarians || w.vegans) { reasons.push(`${veg.length} ${veg.length === 1 ? 'huvudrätt märkt som vegetarisk' : 'huvudrätter märkta som vegetariska'}`); score += Math.min(veg.length, 4) * 0.4 }
     results.push({ score, pick: { ...base, kind: 'dinner', reasons, lines: dinner.lines, total: dinner.total, per_person: dinner.total / party } })
   }
   return results.sort((a, b) => b.score - a.score || a.pick.name.localeCompare(b.pick.name)).slice(0, limit).map((x) => x.pick)

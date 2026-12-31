@@ -31,6 +31,10 @@ npm run check:functions
 
 `.env` innehåller bara publika värden. Hemligheter ligger i Supabase.
 
+## Publicera serverfunktionerna
+
+Funktionerna i Supabase är en rad som importerar `supabase/functions/<namn>/index.ts` från en bestämd commit i det här repot. En ändring i koden når dem därför först när de publiceras om, antingen med en ny commit i raden eller med `supabase functions deploy`.
+
 ## Administratör
 
 Skapa ett konto i appen under Admin och lös in en engångskod. Databasen lagrar bara kodens SHA-256 i `private.admin_codes`.
