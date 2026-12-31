@@ -225,3 +225,14 @@ describe('platsen: utsikt, takbar och bara något att dricka', () => {
     expect(go('pasta med uteservering').picks.map((p) => p.slug)).toEqual(['trottoar'])
   })
 })
+
+describe('drycker i röriga menyer', () => {
+  const bar = { restaurants: [rest('baren', [], [], { venue_features: [{ kind: 'view', weight: 9, note: 'Utsikt', seasonal: false, source_name: 'T', source_url: 'https://example.com' }] })],
+    dishes: [['Pepsi, Pepsi Max', 65, 'Vin Blanc'], ['Kronenburg blanc', 70, 'Vin Blanc'], ['Grappa Chardonnay 40%', 90, 'Vin Blanc'], ['2023 Chablis', 145, 'Vin Blanc'], ['Carlsberg Hoppy Lager 33 cl (0,0 %)', 69, 'Öl'], ['Carlsberg Hof', 79, 'Öl'], ['Aperol Spritz', 160, 'Cocktails'], ['VIRGIN GINGER', 95, 'Cocktails']].map(([n, p, s]) => dish('baren', 'drinks', n as string, p as number, { section: s as string })) }
+  const names = (m: string) => answerWithRules(m, null, bar, null, wed).picks[0].lines.map((l) => l.name)
+  it('vin är vin, öl är öl och läsk är inget förslag', () => {
+    expect(names('ett glas vin med utsikt')).toEqual(['2023 Chablis']); expect(names('ta en öl med utsikt')).toEqual(['Kronenburg blanc', 'Carlsberg Hof'])
+    expect(names('något att dricka med utsikt')).toEqual(['Aperol Spritz', '2023 Chablis', 'Kronenburg blanc', 'Carlsberg Hof'])
+  })
+  it('platsen är inget tillbehör på pizzan', () => expect(understand('pizza med uteservering', null, [], wed)).toMatchObject({ concepts: ['pizza'], with: [], features: ['outdoor'] }))
+})

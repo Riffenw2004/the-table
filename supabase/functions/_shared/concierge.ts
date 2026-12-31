@@ -102,7 +102,7 @@ export function understand(message: string, before: Wishes | null, restaurants: 
   if (concepts.length) w.concepts = /\b(ocksa|aven|och sa|dessutom)\b/.test(t) && before ? [...new Set([...w.concepts, ...concepts])] : concepts
   // "pizza med lufttorkad skinka", men inte "en restaurang med liv och rörelse".
   const joined = fold(message).match(/([a-z]+) med ([^.,!?]{3,60})/)
-  const wanted = joined && concepts.length && findConcepts(joined[1]).length ? joined[2].split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !isEveryday(x) && !/^(vanner|kompis\w*|familj\w*|barn\w*|\d+)$/.test(x) && !concepts.some((k) => k.includes(x))) : undefined
+  const wanted = joined && concepts.length && findConcepts(joined[1]).length ? joined[2].split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !isEveryday(x) && !Object.values(FEATURES).some(([, re]) => re.test(x)) && !/^(vanner|kompis\w*|familj\w*|barn\w*|\d+)$/.test(x) && !concepts.some((k) => k.includes(x))) : undefined
   if (concepts.length) w.with = wanted?.slice(0, 3)
   const vibe = Object.entries(ATMOSPHERES).filter(([, [, re]]) => re.test(t)).map(([k]) => k)
   if (vibe.length) w.atmosphere = vibe
@@ -248,6 +248,16 @@ const DRINKS: Record<DrinkKind, [string, RegExp]> = {
   any: ['drycker', /cocktail|\bdrink(s|ar)?\b|aperiti|spritz|negroni|martini|margarita|\bvin(er)?\b|\bwine|rott|vitt|mousserande|cava|prosecco|\bol\b|\bfatol|\bbeer|lager|\bipa\b|pilsner/],
   beer: ['öl', /\b(fat|flask)?ol\b|\bbeer|lager|\bipa\b|\bale\b|pilsner|stout|\bapa\b/],
 }
+// Rubrikerna i inlästa menyer hamnar ibland fel ("Pepsi" under vitt vin), så dryckens eget namn går före rubriken.
+const SOFT = /alkoholfri|mocktail|\bvirgin\b|\blask\b|\bflaska\b|\bpepsi|\bcola\b|\bsprite\b|\bfanta\b|juice|vatten|ramlosa|\bloka\b|\blattol|\b0[.,]\d ?%|kaffe|espresso(?! martini)|\bte\b|smakis|trocadero/
+const BEER = /\bbirra\b|\bbeer|lager|\bipa\b|\bapa\b|\bale\b|pilsner|stout|\b(fat|flask|mellan|stark)?ol\b|carlsberg|heineken|kronenb|menabrea|mariestad|guinness|cid(er|re)|\bhof\b|peroni|moretti|corona/
+const SPIRIT = /\bgrappa|whisk|\bvodka$|\bgin$|\bcognac|calvados|\brom$|\brum$|\bamaro|\bavec|snaps|akvavit|tequila$|ballantine|jameson|bacardi/
+function isDrink(d: CatalogDish, kind: DrinkKind): boolean {
+  const name = fold(d.name), section = fold(d.section ?? '')
+  if (SOFT.test(name) || /alkoholfri(?!tt ?\/)|mocktail/.test(section) || SPIRIT.test(name.replace(/ [\d.,]+ ?(%|cl).*$/, ''))) return false
+  if (BEER.test(name) && !/cocktail|martini|spritz|sour/.test(name)) return kind === 'beer' || kind === 'any'
+  return DRINKS[kind][1].test(name) || (kind !== 'beer' && DRINKS[kind][1].test(section))
+}
 const SHARED = /tapas|\bmeze|pintxo|raciones|smaratter|small plates/
 const sharesPlates = (r: Restaurant, menu: CatalogDish[], mid: number) => SHARED.test(fold(r.name)) || (mid < 130 && r.cuisines.some((c) => c === 'spanish' || c === 'greek'))
   || menu.filter((d) => SHARED.test(fold(d.section ?? ''))).length >= menu.length * 0.2
@@ -267,7 +277,7 @@ const offSeason = (now: Date) => { const m = Number(now.toLocaleDateString('en-U
 const SEASONAL = 'Har bara öppet under sommarsäsongen, så räkna inte med att det är öppet nu.'
 /** Ställen som väljs för platsens skull. Drycker med priser visas när menyn har dem, annars sägs det. */
 export function rankPlaces(catalog: Catalog, w: Wishes, at?: { lat: number; lng: number } | null, limit = 3, now = new Date()): Pick[] {
-  const here = placeAt(w.near) ?? at ?? null, menus = byRestaurant(catalog.dishes), cold = offSeason(now), [what, re] = DRINKS[w.drinks ?? 'any'], max = w.max_dish ?? perPersonLimit(w), seen = new Set<string>()
+  const here = placeAt(w.near) ?? at ?? null, menus = byRestaurant(catalog.dishes), cold = offSeason(now), [what] = DRINKS[w.drinks ?? 'any'], max = w.max_dish ?? perPersonLimit(w), seen = new Set<string>()
   return catalog.restaurants.flatMap((r) => {
     if (w.exclude.includes(r.id) || (w.district && r.district !== w.district) || (w.restaurants.length && !w.restaurants.includes(r.id))) return []
     const km = here ? distanceKm(here, r) : null; if (w.near && (km ?? 99) > NEAR_KM) return []
@@ -275,8 +285,8 @@ export function rankPlaces(catalog: Catalog, w: Wishes, at?: { lat: number; lng:
     if (w.features?.length ? !hits.length : !r.venue_features?.some((f) => f.kind === 'cocktails')) return []
     if (w.day !== null && week && servesDinner(week, w.day) === false) return []
     const menu = menus.get(r.id) ?? [], closed = cold && (r.venue_features ?? []).some((f) => f.seasonal)
-    const list = !w.drinks ? [] : menu.filter((d) => d.category === 'drinks' && forDinner(d) && priced(d) && d.price! >= (w.drinks === 'cocktail' ? 80 : 45) && d.price! <= (max ?? 250) && re.test(fold(`${d.section ?? ''} ${d.name}`)) && !/alkoholfri|mocktail|\blask\b|\bflaska\b/.test(fold(`${d.section ?? ''} ${d.name}`))).sort((a, b) => a.price! - b.price!)
-    const lines = w.drinks !== 'any' ? list.slice(0, 4) : (['cocktail', 'wine', 'beer'] as DrinkKind[]).flatMap((k) => list.filter((d) => DRINKS[k][1].test(fold(`${d.section ?? ''} ${d.name}`)) && (k !== 'cocktail' || d.price! >= 100)).slice(0, 2)).filter((d, i, all) => all.indexOf(d) === i).slice(0, 4)
+    const list = !w.drinks ? [] : menu.filter((d) => d.category === 'drinks' && forDinner(d) && priced(d) && d.price! >= (w.drinks === 'cocktail' ? 90 : w.drinks === 'wine' ? 60 : 45) && d.price! <= (max ?? 250) && isDrink(d, w.drinks!)).sort((a, b) => a.price! - b.price!)
+    const lines = w.drinks !== 'any' ? list.slice(0, 4) : (['cocktail', 'wine', 'beer'] as DrinkKind[]).flatMap((k) => list.filter((d) => isDrink(d, k) && (k !== 'cocktail' || d.price! >= 100)).slice(0, 2)).filter((d, i, all) => all.indexOf(d) === i).slice(0, 4)
     const caveats = [closed ? SEASONAL : null, w.drinks && !lines.length ? `Vi saknar ${what} med priser här. Se restaurangens webbplats.` : null, lines.length ? caveatsFor(r, menu, { ...w, atmosphere: [], day: null })[0] : null,
       w.day !== null && !week?.[w.day] ? `Öppettider saknas: kontrollera att det är öppet på ${DAY_NAMES[w.day]}.` : null].filter((x): x is string => !!x)
     const reasons = (hits.length ? hits : r.venue_features!.filter((f) => f.kind === 'cocktails')).map(sentence)
@@ -340,8 +350,8 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
     const base = { restaurant_id: r.id, slug: r.slug, name: r.name, caveats: [...(place && offSeason(now) && r.venue_features?.some((f) => f.seasonal) ? [SEASONAL] : []), ...caveatsFor(r, menu, w)], party, ...freshness(menu) }
 
     if (w.drinks) {
-      const [what, re] = DRINKS[w.drinks], floor = w.drinks === 'cocktail' ? 80 : 30
-      const list = menu.filter((d) => d.category === 'drinks' && forDinner(d) && priced(d) && d.price >= floor && d.price <= (w.max_dish ?? perPersonLimit(w) ?? 250) && re.test(fold(`${d.section ?? ''} ${d.name}`)) && !/alkoholfri|mocktail|\blask\b|\bflaska\b/.test(fold(`${d.section ?? ''} ${d.name}`))).sort((a, b) => a.price! - b.price!)
+      const [what] = DRINKS[w.drinks], floor = w.drinks === 'cocktail' ? 90 : w.drinks === 'wine' ? 60 : 30
+      const list = menu.filter((d) => d.category === 'drinks' && forDinner(d) && priced(d) && d.price >= floor && d.price <= (w.max_dish ?? perPersonLimit(w) ?? 250) && isDrink(d, w.drinks!)).sort((a, b) => a.price! - b.price!)
       if (!list.length) continue
       results.push({ score: score + Math.min(list.length, 12) * 0.5, pick: { ...base, kind: 'options', reasons: [...reasons, `${list.length} ${what} i menyn`], lines: list.slice(0, 4).map((d) => line(d, 1, null)), total: null, per_person: null } })
       continue
@@ -447,7 +457,7 @@ export function searchFor(w: Wishes, here?: { lat: number; lng: number } | null)
   }
 }
 /** Så många drycker per restaurang som svaret behöver. */
-export const drinksFor = (w: Wishes) => (w.drinks ? 60 : w.intent === 'compare' ? 0 : w.courses.includes('drink') || w.atmosphere.includes('bar') ? 25 : 0)
+export const drinksFor = (w: Wishes) => (w.drinks ? 90 : w.intent === 'compare' ? 0 : w.courses.includes('drink') || w.atmosphere.includes('bar') ? 25 : 0)
 
 /** Svarar helt utifrån databasen, utan språkmodell. */
 /** Ordet efter "sugen på", "vill ha" eller "vill äta", om det inte är ett vardagsord som "mat" eller "middag". */
