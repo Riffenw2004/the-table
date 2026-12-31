@@ -46,14 +46,14 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
   try { return (await extractText(await getDocumentProxy(bytes.slice()), { mergePages: false })).text.join('\n') } catch (e) { console.error(e); throw new Problem(422, 'pdf_unreadable') }
 }
 /** Länkar som ser ut att gå till en meny, bäst först. */
-function menuLinks(html: string, base: URL): { url: string; label: string }[] {
+function menuLinks(html: string, base: URL, kind: 'food' | 'drinks' = 'food'): { url: string; label: string }[] {
   const found = new Map<string, { url: string; label: string; score: number }>()
   for (const m of html.matchAll(/<a\b[^>]*?href\s*=\s*["']([^"'#]+)[^>]*>([\s\S]*?)<\/a>/gi)) {
     let u: URL; try { u = publicUrl(decodeEntities(m[1]), base.href) } catch { continue }
     const label = htmlToText(m[2]).replace(/\s+/g, ' ').slice(0, 80), text = `${label} ${decodeURIComponent(u.pathname.replace(/%(?![\da-f]{2})/gi, ''))}`.toLowerCase()
     const pdf = /\.pdf$/i.test(u.pathname)
     if (!pdf && u.hostname.replace(/^www\./, '') !== base.hostname.replace(/^www\./, '')) continue
-    const score = (/meny|menu|carte/.test(text) ? 3 : 0) + (/carte|kväll|middag|dinner|\bmat\b|food/.test(text) ? 2 : 0) + (pdf ? 1 : 0) - (/lunch|jul|grupp|group|catering|barn|dryck|vin|wine|drink|allerg/.test(text) ? 2 : 0)
+    const score = kind === 'drinks' ? (/dryck|\bvin(er|lista|meny)?\b|wine|drink|\bol(lista|meny)?\b|öl(lista|meny)?|beer|cocktail|whisk|\bbar(meny|menu|lista)?\b/.test(text) ? 3 + (/meny|menu|list|pdf/.test(text) ? 1 : 0) + (pdf ? 1 : 0) - (/provning|tasting|event|paket|jobb/.test(text) ? 3 : 0) : 0) : (/meny|menu|carte/.test(text) ? 3 : 0) + (/carte|kväll|middag|dinner|\bmat\b|food/.test(text) ? 2 : 0) + (pdf ? 1 : 0) - (/lunch|jul|grupp|group|catering|barn|dryck|vin|wine|drink|allerg/.test(text) ? 2 : 0)
     if (score > 0 && u.href !== base.href && score > (found.get(u.href)?.score ?? 0)) found.set(u.href, { url: u.href, label: label || u.pathname, score })
   }
   return [...found.values()].sort((a, b) => b.score - a.score).slice(0, 8).map(({ url, label }) => ({ url, label }))
@@ -89,7 +89,9 @@ serve(async (raw, req) => {
   const body = parsed.data, db = userDb(req)
   const { data: { user } } = await db.auth.getUser((req.headers.get('authorization') ?? '').replace(/^Bearer /i, ''))
   if (!user) throw new Problem(401, 'not_signed_in')
-  if (!(await allowed(`import:${user.id}`, 60))) throw new Problem(429, 'too_many_imports')
+  // En administratör läser in många restauranger åt gången, en ägare bara sin egen.
+  const { data: access } = await db.rpc('my_access')
+  if (!(await allowed(`import:${user.id}`, access?.admin ? 6000 : 60))) throw new Problem(429, 'too_many_imports')
 
   const method = body.action === 'url' ? 'url' : body.action === 'text' ? 'text' : /\.pdf$/i.test(body.path) ? 'pdf' : 'image'
   if (body.action === 'file' && !body.path.startsWith(`${body.restaurant_id}/`)) throw new Problem(400, 'bad_request')
@@ -100,7 +102,7 @@ serve(async (raw, req) => {
 
   try {
     const client = claude(120_000), warnings: string[] = []
-    let source: Source, structured: DraftDish[] = [], links: { url: string; label: string }[] = []
+    let source: Source, structured: DraftDish[] = [], links: { url: string; label: string }[] = [], drinkLinks: typeof links = []
     if (body.action === 'url') {
       const page = await politeGet(new URL(sourceUrl!)); sourceUrl = page.url.href
       if (isPdf(page.bytes)) source = { pdf: page.bytes, text: await pdfText(page.bytes) }
@@ -108,7 +110,7 @@ serve(async (raw, req) => {
       else {
         const charset = page.type.match(/charset=["']?([\w-]+)/i)?.[1] ?? 'utf-8'
         const html = new TextDecoder(/^(utf-?8|iso-8859-1|windows-1252|latin1)$/i.test(charset) ? charset : 'utf-8').decode(page.bytes)
-        source = { text: htmlToText(html) }; structured = jsonLdMenu(html); links = menuLinks(html, page.url)
+        source = { text: htmlToText(html) }; structured = jsonLdMenu(html); links = menuLinks(html, page.url); drinkLinks = menuLinks(html, page.url, 'drinks')
       }
     } else if (body.action === 'text') source = { text: body.text }
     else {
@@ -135,14 +137,14 @@ serve(async (raw, req) => {
       if ('pdf' in source && text.length < 20) throw new Problem(422, 'pdf_has_no_text')
       dishes = parseMenuText(text); extractor = 'rules'
     }
-    if (!dishes.length) throw new Problem(422, 'no_menu_found', { links })
+    if (!dishes.length) throw new Problem(422, 'no_menu_found', { links, drink_links: drinkLinks })
     // Namn och priser kontrolleras mot källtexten. Bilder och inskannade PDF:er har ingen, då flaggas alla rader.
     dishes = checkAgainstSource(dishes.slice(0, 600), structured.length || !text ? (structured.length ? JSON.stringify(structured) : null) : text)
     const missing = dishes.filter((d) => d.price === null).length
     if (missing) warnings.push(`${missing} av ${dishes.length} rader saknar pris i källan.`)
     const { error: failed } = await db.from('menu_imports').update({ status: 'review', items: dishes, raw_text: text?.slice(0, 200_000) ?? null, extractor, warnings, source_url: sourceUrl }).eq('id', row.id)
     if (failed) throw failed
-    return { import_id: row.id, dishes: dishes.length, links }
+    return { import_id: row.id, dishes: dishes.length, links, drink_links: drinkLinks }
   } catch (e) {
     const code = e instanceof Problem ? e.code : 'unexpected'
     await db.from('menu_imports').update({ status: 'failed', error: code }).eq('id', row.id)

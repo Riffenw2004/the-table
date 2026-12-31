@@ -40,12 +40,13 @@ export function RestaurantPage() {
     </div>
     {r.restaurant_images.length > 1 && <div className="gallery">{r.restaurant_images.slice(1).map((i) => <img key={i.id} src={imageUrl(i.path)} alt={i.alt ?? r.name} loading="lazy" />)}</div>}
     {menus.length > 1 && <div className="tabs" role="group" aria-label="Menyer">{menus.map((m) => <button key={m.id} className="toggle" aria-pressed={m === menu} onClick={() => setChosen(m.id)}>{m.name}</button>)}</div>}
-    {menu ? <MenuView key={menu.id} name={menu.name} dishes={dishes.filter((d) => d.menu_id === menu.id)} restaurant={r} footer={<Provenance verification={menu.current_verification} updated={menu.content_updated_at} source={menu.source_url} />} verified={menu.prices_verified_at} outdated={menu.current_verification === 'outdated'} />
+    {menu ? <MenuView key={menu.id} name={menu.name} dishes={dishes.filter((d) => d.menu_id === menu.id)} hasDrinks={dishes.some((d) => d.category === 'drinks' && ALCOHOL.test(`${d.name} ${d.section ?? ''}`))} restaurant={r} footer={<Provenance verification={menu.current_verification} updated={menu.content_updated_at} source={menu.source_url} />} verified={menu.prices_verified_at} outdated={menu.current_verification === 'outdated'} />
       : <div className="empty"><h2>Ingen meny än</h2><p>Vi har inte läst in någon meny för {r.name} och visar därför inga rätter eller priser.</p></div>}
   </article>
 }
 
-function MenuView({ name, dishes, restaurant, footer, verified, outdated }: { name: string; dishes: Dish[]; restaurant: FullRestaurant; footer: React.ReactNode; verified: string | null; outdated: boolean }) {
+const ALCOHOL = /vin|wine|öl|beer|cocktail|drink|spritz|champagne|bubb|ipa|lager/i
+function MenuView({ name, dishes, hasDrinks, restaurant, footer, verified, outdated }: { name: string; dishes: Dish[]; hasDrinks: boolean; restaurant: FullRestaurant; footer: React.ReactNode; verified: string | null; outdated: boolean }) {
   const groups = useMemo(() => CATEGORY_KEYS.map((c) => [c, dishes.filter((d) => d.category === c)] as const).filter(([, d]) => d.length), [dishes])
   const t = table.use()
   return <section className="menu" aria-label={name}>
@@ -61,6 +62,7 @@ function MenuView({ name, dishes, restaurant, footer, verified, outdated }: { na
           {d.description && <p>{d.description}</p>}
           {(d.vegetarian || d.price_note || d.portion || d.allergens || (!d.description && d.ingredients.length > 0)) && <p className="details"><Marks {...d} />{!d.description && d.ingredients.length > 0 && <span>{d.ingredients.join(', ')}</span>}{d.price_note && <span>{d.price_note}</span>}{d.portion && <span>{d.portion}</span>}{d.allergens && <span>Allergener: {d.allergens.join(', ') || 'inga angivna'}</span>}</p>}
         </li> })}</ul></section>)}
+    {!hasDrinks && <p className="quiet small center">Dryckeslistan ingick inte i den inlästa menyn. Fråga restaurangen om vin, öl och drinkar.</p>}
     <p className="quiet small center">Uppgifter om allergener visas bara när menyn anger dem. Fråga alltid restaurangen.</p>
   </section>
 }

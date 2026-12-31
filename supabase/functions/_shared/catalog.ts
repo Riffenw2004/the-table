@@ -28,6 +28,9 @@ export const CUISINES: Record<string, [string, RegExp]> = {
   spanish: ['Spanskt', /\bspansk|spanish|tapas/], greek: ['Grekiskt', /\bgrek|greek/], lebanese: ['Libanesiskt', /\blibanes|lebanese|meze/], middle_eastern: ['Mellanöstern', /mellanostern|middle.eastern/],
   turkish: ['Turkiskt', /\bturk/], american: ['Amerikanskt', /\bamerik|american/], steak_house: ['Steakhouse', /steak.?house|kottrestaurang/], burger: ['Burgare', /burgarrestaurang|hamburgerrestaurang/],
   pizza: ['Pizza', /\bpizzeria/], seafood: ['Fisk & skaldjur', /fiskrestaurang|skaldjursrestaurang/], vegetarian: ['Vegetariskt', /vegetarisk restaurang|gron restaurang/], international: ['Internationellt', /internationell/],
+  kebab: ['Kebab & falafel', /kebabstalle|kebabhak/], ramen: ['Ramen', /ramenrestaurang|ramenstalle/], barbecue: ['Grill', /grillrestaurang|barbecue|\bbbq/], salad: ['Sallad', /salladsbar/], sandwich: ['Smörgåsar', /smorgasbar/],
+  ethiopian: ['Etiopiskt', /\betiop|ethiopian/], persian: ['Persiskt', /\bpersisk|persian|iransk/], peruvian: ['Peruanskt', /\bperuan|peruvian/], german: ['Tyskt', /\btysk restaurang|tyskt kok/], pakistani: ['Pakistanskt', /\bpakistan/],
+  african: ['Afrikanskt', /\bafrikansk|african/], latin_american: ['Latinamerikanskt', /latinamerik/], hawaiian: ['Poké', /\bpoke\b/], mediterranean: ['Medelhavskök', /medelhav|mediterran/],
 }
 export const cuisineLabel = (key: string) => CUISINES[key]?.[0] ?? key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
 export const ATMOSPHERES: Record<string, [string, RegExp]> = {
