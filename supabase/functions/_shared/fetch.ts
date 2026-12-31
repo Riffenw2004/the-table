@@ -38,7 +38,7 @@ export async function pdfText(bytes: Uint8Array): Promise<string> {
   try { return (await extractText(await getDocumentProxy(bytes.slice()), { mergePages: false })).text.join('\n') } catch (e) { console.error(e); throw new Problem(422, 'pdf_unreadable') }
 }
 /** Tjänster som inte tillåter automatisk läsning eller inte är restaurangens egna sidor. */
-const NOT_OURS = /(^|\.)(foodora|wolt|ubereats|facebook|instagram|google|goo|tripadvisor|thefork|bokabord|tiktok|linkedin|youtube|apple|webflow)\./
+const NOT_OURS = /(^|\.)(foodora|wolt|ubereats|facebook|instagram|google|goo|tripadvisor|thefork|bokabord|tiktok|linkedin|youtube|apple|webflow|elyrasystems)\./
 /** Länkar som ser ut att gå till en meny, bäst först. */
 export function menuLinks(html: string, base: URL, kind: 'food' | 'drinks' = 'food'): { url: string; label: string }[] {
   const found = new Map<string, { url: string; label: string; score: number }>()

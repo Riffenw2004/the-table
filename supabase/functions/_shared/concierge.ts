@@ -91,7 +91,7 @@ export function understand(message: string, before: Wishes | null, restaurants: 
     w[key] = all.test(t) ? (w.party ?? 1) : Math.max(1, m ? count(m[1]) : 1)
   }
 
-  const cuisines = Object.entries(CUISINES).filter(([, [, re]]) => re.test(t)).map(([k]) => k)
+  const cuisines = Object.entries(CUISINES).filter(([, [, re]]) => re.test(asked)).map(([k]) => k)
   let concepts = findConcepts(asked).map((x) => x.key).filter((k) => !w.without?.includes(k) || !no.length)
   if (concepts.length && w.without) w.without = w.without.filter((k) => !concepts.includes(k))
   // "Sushi" och "ramen" söks i menyerna, inte i kartdatans kökstyp som ofta saknas.
@@ -326,6 +326,9 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
     score += concepts.length ? (dinner.covered.size / concepts.length) * 6 : 0
     // Den som avsätter 500 kr vill sällan ha en middag för 120.
     const share = perPersonLimit(w); if (share && !w.cheap) score -= Math.max(0, 0.6 - dinner.total / party / share) * 8
+    // "Billigt" ska märkas, och den som vill ha riktigt fin mat ska inte få det billigaste stället.
+    if (w.cheap) score -= dinner.total / party / 20
+    else if (w.quality && !share) score += Math.min(dinner.total / party, 700) / 70
     if (concepts.length && !dinner.covered.size) continue
     const names = concepts.filter((x) => dinner.covered.has(x.key)).map((x) => x.label.toLowerCase())
     if (names.length) reasons.push(`Har ${names.join(' och ')}`)
@@ -383,7 +386,7 @@ export function searchFor(w: Wishes, here?: { lat: number; lng: number } | null)
     p_terms: concepts.flatMap((x) => (known.has(x.key) ? x.terms : [x.key.replace(/[aoe]/g, '_')])), p_categories: [...new Set(concepts.flatMap((x) => x.categories ?? []))],
     p_with: (w.with ?? []).map((x) => x.replace(/[aoe]/g, '_')), p_bar: !!w.drinks || w.atmosphere.includes('bar') || w.courses.includes('drink'),
     p_cuisines: w.cuisines, p_exclude: w.exclude, p_district: w.district, p_vegetarian: w.vegetarians > 0, p_vegan: w.vegans > 0,
-    p_max: w.max_dish ?? perPersonLimit(w), p_value: w.intent === 'value', p_lat: at?.lat ?? null, p_lng: at?.lng ?? null,
+    p_max: w.max_dish ?? perPersonLimit(w), p_value: w.intent === 'value' || !!w.cheap, p_lat: at?.lat ?? null, p_lng: at?.lng ?? null,
   }
 }
 /** Så många drycker per restaurang som svaret behöver. */
@@ -404,6 +407,8 @@ function cravingIn(message: string): string | null {
 }
 export function answerWithRules(message: string, before: Wishes | null, catalog: Catalog, here?: { lat: number; lng: number } | null, now = new Date()): Answer {
   const w = understand(message, before, catalog.restaurants, now, catalog.names ?? catalog.dishes, menuedIn(catalog)), notes: string[] = []
+  const faith = fold(message).match(/\b(halal|kosher)/)?.[1]
+  if (faith) notes.push(`Vi har ingen säker uppgift om vilka restauranger som serverar ${faith}. Fråga restaurangen innan ni bokar.`)
   const done = (text: string, picks: Pick[] = [], comparison: CompareRow[] = []): Answer => ({ text, picks, comparison, notes, wishes: remember(w, picks), engine: 'rules' })
   if (/^(stort )?(tack|tackar|toppen|perfekt|super|grymt|ok|okej)( sa mycket| for hjalpen)?[ !.]*$/.test(fold(message).trim())) return done('Varsågod. Säg till om du vill ha fler förslag.')
   if (!menuedIn(catalog).size) return done('Det finns inga publicerade menyer i THE TABLE än, så jag kan inte rekommendera något. Jag gissar aldrig på rätter eller priser.')

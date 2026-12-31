@@ -182,4 +182,10 @@ describe('vardagligt språk', () => {
     expect(say('vi är ett gäng på 6 som vill käka tacos, budget 200 spänn var')).toMatchObject({ party: 6, per_person: 200 })
     expect(say('två trerättersmiddagar för max 1000 kr')).toMatchObject({ party: 2, total: 1000, concepts: [] })
   })
+  it('tar inte med ett kök gästen säger nej till', () => {
+    expect(say('fisk men inte sushi').cuisines).not.toContain('sushi')
+  })
+  it('säger att uppgift om halal saknas', () => {
+    expect(ask('halal kyckling').notes.join(' ')).toMatch(/ingen säker uppgift.*halal/)
+  })
 })
