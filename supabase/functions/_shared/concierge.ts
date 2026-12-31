@@ -1,6 +1,6 @@
 // Conciergens räknande del: förstår önskemål, söker i menyerna, sätter ihop middagar och räknar priser.
 // Den fungerar på egen hand utan AI-nyckel och är samtidigt verktygslådan som Claude använder.
-import { fold } from './menu.ts'
+import { fold, type Category } from './menu.ts'
 import { DAY_NAMES, parseHours, servesDinner, stockholmNow } from './hours.ts'
 import { ATMOSPHERES, type CatalogDish, type Concept, CONCEPTS, CUISINES, conceptFor, cuisineLabel, dishWords, distanceKm, isEveryday, findConcepts, isVegan, isMain, isVegetarian, kr, matchScore, median, type Restaurant, VERIFICATION, type Verification } from './catalog.ts'
 
@@ -21,7 +21,9 @@ export interface Pick { restaurant_id: string; slug: string; name: string; reaso
   kind: 'dinner' | 'options'; party: number; total: number | null; per_person: number | null; verification: Verification; updated: string; source_url: string | null }
 export interface CompareRow { slug: string; name: string; dishes: number; main_median: number | null; main_from: number | null; main_to: number | null; vegetarian: number; cuisines: string[] }
 export interface Answer { text: string; picks: Pick[]; comparison: CompareRow[]; notes: string[]; wishes: Wishes; engine: 'claude' | 'rules' }
-export interface Catalog { restaurants: Restaurant[]; dishes: CatalogDish[] }
+/** dishes kan vara ett urval. menued = alla restauranger som har en meny, names = rättnamn som liknar ord i frågan. */
+export interface Catalog { restaurants: Restaurant[]; dishes: CatalogDish[]; menued?: Set<string>; names?: { name: string; category: Category }[] }
+const menuedIn = (c: Catalog) => c.menued ?? new Set(c.dishes.map((d) => d.restaurant_id))
 
 const WORDS = ['noll', 'en', 'tva', 'tre', 'fyra', 'fem', 'sex', 'sju', 'atta', 'nio', 'tio', 'elva', 'tolv']
 const COUNT = `(\\d{1,2}|${WORDS.slice(1).join('|')}|ett)`
@@ -30,9 +32,9 @@ const count = (s: string) => (/^\d/.test(s) ? Number(s) : s === 'ett' ? 1 : WORD
 const AMOUNT = String.raw`(\d{1,2} \d{3}|\d{2,5})(?: ?(?:kr|kronor|sek|:-|spann))?`
 
 /** Läser ett meddelande och lägger det ovanpå det vi redan vet från samtalet. */
-export function understand(message: string, before: Wishes | null, restaurants: Restaurant[], now = new Date(), dishes: CatalogDish[] = []): Wishes {
+export function understand(message: string, before: Wishes | null, restaurants: Restaurant[], now = new Date(), dishes: { name: string; category: Category; restaurant_id?: string }[] = [], menued?: Set<string>): Wishes {
   message = message.replace(/\bnåt\b/gi, 'något').replace(/\bnån\b/gi, 'någon').replace(/\bnåra\b/gi, 'några')
-  const t = fold(message), withMenu = new Set(dishes.map((d) => d.restaurant_id))
+  const t = fold(message), withMenu = menued ?? new Set(dishes.flatMap((d) => (d.restaurant_id ? [d.restaurant_id] : [])))
   const w: Wishes = before && !/\b(borja om|glom allt|nytt samtal)\b/.test(t) ? structuredClone(before) : structuredClone(NO_WISHES)
   // En fristående fråga om en rätt ("var finns en steak under 300 kr?") ärver inte den förra middagens sällskap och kök.
   if (before && /^(vilk(en|a|et)|var|finns|vem)\b/.test(t) && findConcepts(message).length && !/\b(dessa|dem|de har|de dar|oss|vi)\b/.test(t)) Object.assign(w, structuredClone(NO_WISHES), { allergies: before.allergies, last: before.last })
@@ -263,6 +265,19 @@ export const remember = (w: Wishes, picks: Pick[]): Wishes => {
   return { ...w, exclude: [], last: picks.length ? { ids: picks.map((p) => p.restaurant_id), cheapest: costs.length ? Math.min(...costs) : null } : w.last }
 }
 
+/** Det databasen behöver för att välja vilka menyer som ska läsas för de här önskemålen. */
+export function searchFor(w: Wishes, here?: { lat: number; lng: number } | null) {
+  const known = new Set(CONCEPTS.map(([, x]) => x.key)), at = here ?? (w.near === 'city' ? CITY : null), concepts = conceptsByKey(w.concepts)
+  return {
+    // Egna sökord är sparade utan å, ä och ö: låt de bokstäverna matcha vad som helst.
+    p_terms: concepts.flatMap((x) => (known.has(x.key) ? x.terms : [x.key.replace(/[aoe]/g, '_')])), p_categories: [...new Set(concepts.flatMap((x) => x.categories ?? []))],
+    p_cuisines: w.cuisines, p_exclude: w.exclude, p_district: w.district, p_vegetarian: w.vegetarians > 0, p_vegan: w.vegans > 0,
+    p_max: w.max_dish ?? perPersonLimit(w), p_value: w.intent === 'value', p_lat: at?.lat ?? null, p_lng: at?.lng ?? null,
+  }
+}
+/** Så många drycker per restaurang som svaret behöver. */
+export const drinksFor = (w: Wishes) => (w.intent === 'compare' ? 0 : w.courses.includes('drink') || w.atmosphere.includes('bar') ? 25 : 0)
+
 /** Svarar helt utifrån databasen, utan språkmodell. */
 /** Ordet efter "sugen på", "vill ha" eller "vill äta", om det inte är ett vardagsord som "mat" eller "middag". */
 function cravingIn(message: string): string | null {
@@ -277,10 +292,10 @@ function cravingIn(message: string): string | null {
   return null
 }
 export function answerWithRules(message: string, before: Wishes | null, catalog: Catalog, here?: { lat: number; lng: number } | null, now = new Date()): Answer {
-  const w = understand(message, before, catalog.restaurants, now, catalog.dishes), notes: string[] = []
+  const w = understand(message, before, catalog.restaurants, now, catalog.names ?? catalog.dishes, menuedIn(catalog)), notes: string[] = []
   const done = (text: string, picks: Pick[] = [], comparison: CompareRow[] = []): Answer => ({ text, picks, comparison, notes, wishes: remember(w, picks), engine: 'rules' })
   if (/^(stort )?(tack|tackar|toppen|perfekt|super|grymt|ok|okej)( sa mycket| for hjalpen)?[ !.]*$/.test(fold(message).trim())) return done('Varsågod. Säg till om du vill ha fler förslag.')
-  if (!catalog.dishes.length) return done('Det finns inga publicerade menyer i THE TABLE än, så jag kan inte rekommendera något. Jag gissar aldrig på rätter eller priser.')
+  if (!menuedIn(catalog).size) return done('Det finns inga publicerade menyer i THE TABLE än, så jag kan inte rekommendera något. Jag gissar aldrig på rätter eller priser.')
   if (w.allergies.length) notes.push(`Du nämnde ${w.allergies.map((a) => (a === 'nöt' ? 'nötter' : a)).join(', ')}. Menyerna anger sällan alla allergener, så fråga alltid restaurangen innan ni beställer.`)
   if (w.intent === 'compare') {
     const rows = compareMenus(catalog, w.restaurants)
@@ -289,7 +304,7 @@ export function answerWithRules(message: string, before: Wishes | null, catalog:
     w.last = { ids: w.restaurants, cheapest: null }
     return done([cheap && `${cheap.name} har lägst mittpris på huvudrätterna, ${kr(cheap.main_median!)}.`, veg.vegetarian ? `${veg.name} har flest rätter märkta som vegetariska (${veg.vegetarian}).` : 'Ingen av menyerna märker ut vegetariska rätter.'].filter(Boolean).join(' '), [], rows)
   }
-  if (w.restaurants.length && !catalog.dishes.some((d) => w.restaurants.includes(d.restaurant_id))) {
+  if (w.restaurants.length && !w.restaurants.some((id) => menuedIn(catalog).has(id))) {
     const names = [...new Set(catalog.restaurants.filter((r) => w.restaurants.includes(r.id)).map((r) => r.name))]
     w.restaurants = []
     return done(`Vi har ingen meny för ${names.slice(0, 3).join(', ')} än, så jag kan inte säga något om rätter eller priser där. Du hittar kontaktuppgifter under Restauranger.`)
@@ -313,7 +328,7 @@ export function answerWithRules(message: string, before: Wishes | null, catalog:
   if (!picks.length && w.concepts.length + w.cuisines.length > 0 && !rank(catalog, { ...NO_WISHES, intent: 'dish', concepts: w.concepts, cuisines: w.cuisines }, here).length) {
     // Rätten eller köket finns inte i någon meny. Säg det, och peka på krogar av rätt sort utan att lova något om deras meny.
     const what = [...conceptsByKey(w.concepts).map((x) => x.label.toLowerCase()), ...(w.concepts.length ? [] : w.cuisines.map((c) => `${cuisineLabel(c).toLowerCase().replace(/skt$/, 'sk')} mat`))].join(' eller ')
-    const center = here ?? CITY, menus = new Set(catalog.dishes.map((d) => d.restaurant_id)), kinds = [...w.concepts, ...w.cuisines, ...w.concepts.flatMap((k) => (k === 'sushi' ? ['japanese'] : []))]
+    const center = here ?? CITY, menus = menuedIn(catalog), kinds = [...w.concepts, ...w.cuisines, ...w.concepts.flatMap((k) => (k === 'sushi' ? ['japanese'] : []))]
     const maybe = catalog.restaurants.filter((r) => !menus.has(r.id) && r.cuisines.some((c) => kinds.includes(c)) && (!w.district || r.district === w.district)).sort((a, b) => (distanceKm(center, a) ?? 1e9) - (distanceKm(center, b) ?? 1e9)).slice(0, 3)
     return done(`Ingen av de ${menus.size} menyer vi har innehåller ${what}.${maybe.length ? ` ${maybe.map((r) => r.name).join(', ')} har det köket enligt kartdata, men deras menyer och priser saknas hos oss.` : ''}`)
   }

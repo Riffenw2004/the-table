@@ -85,6 +85,8 @@ const EVERYDAY = new Set(('god goda gott godaste bra bast basta stor stora liten
   + 'huvudratt vegansk veganskt vegetarisk vegetariskt drink vin enkel enkelt snabb snabbt lite mycket mer mest gillar alskar tycker kanske garna gott riktigt jattegod alla andra annan annat billig billigt billigare dyr dyrt lyxig nara har dar den det dem ett inte utan med och eller for fran till som man kan jag mig oss ni nu sen sedan '
   + 'ute inne helst valfri valfria extra style served with and the special plate menu our från').split(' '))
 export const isEveryday = (word: string) => EVERYDAY.has(word)
+/** Ord ur frågan som kan vara namn på en rätt, som sökmönster för databasen (å, ä och ö matchar vad som helst). */
+export const wordPatterns = (text: string) => [...new Set(fold(text).split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !EVERYDAY.has(x)).map((x) => (x.length > 5 ? x.replace(/(arna|erna|orna|en|et|ar|er|or|n)$/, '') : x).replace(/[aoe]/g, '_')).filter((x) => x.replace(/_/g, '').length >= 2))].slice(0, 12)
 /** Ord ur gästens mening som är namn på något i menyerna, t.ex. "piccata". Används när inget känt begrepp passar. */
 export function dishWords(text: string, dishes: Pick<CatalogDish, 'name' | 'category'>[]): string[] {
   const names = dishes.filter((d) => d.category !== 'drinks').flatMap((d) => fold(d.name).split(/[^a-z0-9]+/)).filter((x) => x.length > 3)

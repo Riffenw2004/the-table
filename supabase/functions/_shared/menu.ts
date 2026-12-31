@@ -134,7 +134,7 @@ export function parseMenuText(text: string): DraftDish[] {
   // Står beskrivningen och priset på samma rad under namnet, vinner den metod som prövar hela uppställningen.
   const whole = parseLayouts(text)
   if (whole && whole.confidence >= 1.5 && whole.dishes.length >= 6 && whole.layout === 'name/desc$') return whole.dishes
-  const lines = text.split(/\r?\n/).map((l) => l.replace(/[\u00ad\u200b-\u200d\ufeff]/g, '').replace(/[\t\u00a0]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 500)
+  const lines = text.replace(/&nbsp;?/g, ' ').replace(/&amp;?/g, '&').split(/\r?\n/).map((l) => l.replace(/[\u00ad\u200b-\u200d\ufeff]/g, '').replace(/[\t\u00a0]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 500)
   const dishes: DraftDish[] = []
   let section: string | null = null, sectionCategory: Category | null = null, pending: string[] = [], last = null as DraftDish | null
   const add = (name: string, description: string, hit: PriceHit): DraftDish | null => {
@@ -222,9 +222,8 @@ interface Raw { name: string; desc: string[]; hit: PriceHit; section: string | n
  * confidence är avståndet till näst bästa uppställning per rätt; under ungefär 0,5 är valet osäkert.
  */
 export function parseLayouts(text: string): { layout: Layout; confidence: number; dishes: DraftDish[] } | null {
-  const lines = text.split(/\r?\n/).map((l) => l.replace(/[\u00ad\u200b-\u200d\ufeff]/g, '').replace(/[.…]{4,}|(?:\. ){3,}/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 500)
-  type Token = { text: string; hit: PriceHit | null }
-  const blocks: { section: string | null; sectionCategory: Category | null; tokens: Token[] }[] = [{ section: null, sectionCategory: null, tokens: [] }]
+  const lines = text.replace(/&nbsp;?/g, ' ').replace(/&amp;?/g, '&').split(/\r?\n/).map((l) => l.replace(/[\u00ad\u200b-\u200d\ufeff]/g, '').replace(/[.…]{4,}|(?:\. ){3,}/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 500 && !/^(?:pris|price|★ ?\S+|populär|nyhet|favorit|ny!?)\s*:?$/i.test(l))
+  const blocks: Block[] = [{ section: null, sectionCategory: null, tokens: [] }]
   for (const line of lines) {
     const here = blocks.at(-1)!
     if (skip(line)) { if (here.tokens.length) blocks.push({ ...here, tokens: [] }); continue }
@@ -232,10 +231,38 @@ export function parseLayouts(text: string): { layout: Layout; confidence: number
     if (!hit && line.length <= 40 && !/[,.]/.test(line.replace(/\.$/, '')) && !NUMBERED.test(line) && headingCategory(line) && looksLikeHeading(line)) { blocks.push({ section: line.replace(/^[\s–—*-]+|[\s–—*.:-]+$/g, ''), sectionCategory: headingCategory(line), tokens: [] }); continue }
     here.tokens.push({ text: hit ? hit.rest.replace(/^(?:sek|kr|pris|från|price)\.?:?$/i, '') : line, hit })
   }
+  const whole = readBlocks(blocks); if (whole) return whole
+  // Sidan blandar två uppställningar, t.ex. mat med beskrivning och dryck på en rad: läs varje sort för sig.
+  const share = (b: Block) => { const h = b.tokens.filter((x) => x.hit); return h.filter((x) => x.text.length > 1).length / Math.max(h.length, 1) }
+  const parts = [blocks.filter((b) => share(b) >= 0.5), blocks.filter((b) => share(b) < 0.5)].map(readBlocks).filter((x) => x !== null).sort((a, b) => b.dishes.length - a.dishes.length)
+  if (!parts.length) return null
+  const sure = parts.filter((x, i) => i === 0 || x.confidence >= 0.6)
+  return { layout: sure[0].layout, confidence: sure[0].confidence, dishes: sure.flatMap((x) => x.dishes) }
+}
+
+type Block = { section: string | null; sectionCategory: Category | null; tokens: { text: string; hit: PriceHit | null }[] }
+
+/** Hör ett ensamt pris till raderna före (+) eller efter (−)? Avgörs av var priserna står intill rubriker och i sidans början och slut. */
+function priceSide(blocks: Block[]): number {
+  let after = 0, before = 0
+  const pair = (a?: string, b?: string) => a !== undefined && b !== undefined && nameLikeness(a) - nameLikeness(b) > 1.5
+  const used = blocks.filter((b) => b.tokens.some((x) => x.hit))
+  used.forEach((b, i) => {
+    const first = b.tokens.findIndex((x) => x.hit), last = b.tokens.findLastIndex((x) => x.hit)
+    if (first === 0 && b.section) before++
+    if (last === b.tokens.length - 1 && i < used.length - 1) after++
+    if (first >= 2 && pair(b.tokens[first - 2].text, b.tokens[first - 1].text)) after++
+    if (pair(b.tokens[last + 1]?.text, b.tokens[last + 2]?.text)) before++
+  })
+  return after + before ? ((after - before) / (after + before)) * Math.min(1, (after + before) / 2) : 0
+}
+
+function readBlocks(blocks: Block[]): { layout: Layout; confidence: number; dishes: DraftDish[] } | null {
   const priced = blocks.flatMap((b) => b.tokens.filter((x) => x.hit)); if (priced.length < 3) return null
   const inline = priced.filter((x) => x.text.length > 1).length >= priced.length * 0.7, bare = priced.filter((x) => x.text.length > 1).length <= priced.length * 0.3
   if (!inline && !bare) return null
   const layouts: Layout[] = inline ? ['name$/desc', 'name/desc$'] : ['name/desc/$', 'name/$/desc', '$/name/desc']
+  const side = bare ? priceSide(blocks) : 0
   // Texten mellan två priser delas upp olika beroende på uppställning. "loose" är rader som inte hör till någon rätt.
   const read = (layout: Layout) => {
     const dishes: Raw[] = []; let loose = 0
@@ -253,7 +280,7 @@ export function parseLayouts(text: string): { layout: Layout; confidence: number
       else { loose += Math.max(0, head.length - 1); at.forEach((_, k) => push((k ? gaps[k - 1] : head).at(-1) ?? '', k === at.length - 1 ? gaps[k] : gaps[k].slice(0, -1), k)) }
     }
     const worth = dishes.reduce((sum, d) => sum + (d.name ? Math.max(-3, Math.min(3, nameLikeness(d.name))) : -4) - (d.desc.length ? Math.max(-3, Math.min(3, nameLikeness(d.desc[0]))) * 0.8 : 0) - Math.max(0, d.desc.length - 3), 0)
-    return { layout, dishes, score: (worth - loose * 0.7) / dishes.length }
+    return { layout, dishes, score: (worth - loose * 0.7) / dishes.length + (layout === 'name/desc/$' ? side : layout === '$/name/desc' ? -side : 0) }
   }
   const ranked = layouts.map(read).sort((a, b) => b.score - a.score), best = ranked[0]
   const plain = inline && !blocks.some((b) => b.tokens.some((x) => !x.hit)) // bara "namn pris", inget att välja på
