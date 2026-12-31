@@ -80,4 +80,14 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b'; set role aut
 select pg_temp.fails($$insert into accolades (restaurant_id, label, year, weight, source_url) values ('10000000-0000-0000-0000-000000000001', 'Egen', 2026, 5, 'https://example.com')$$, 'ägare ger sig själv utmärkelse');
 select pg_temp.is(pg_temp.changed('update accolades set weight = 10'), 0, 'ägare ändrar utmärkelse');
 reset role;
+-- menykontrollen: bara servern, med rätt nyckel
+select pg_temp.fails($$select next_menu_check('fel')$$, 'fel nyckel');
+set role anon; select pg_temp.fails($$select next_menu_check('fel')$$, 'gäst kör kontrollen'); select pg_temp.fails($$select * from price_changes$$, 'gäst läser prislogg'); reset role;
+update menus set source_url = 'https://a.se/meny', checked_at = null where status = 'published';
+select next_menu_check((select value from private.watch_key)) as job \gset
+select save_menu_check((:'job'::jsonb->>'menu_id')::uuid, 'updated', 0, (select jsonb_agg(jsonb_build_object('id', d.id, 'from', d.price, 'to', 222)) from dishes d where d.menu_id = (:'job'::jsonb->>'menu_id')::uuid and d.price is not null), null, null) \g /dev/null
+select pg_temp.is((select count(*) from dishes where price = 222), (select count(*) from price_changes), 'prisändring loggas');
+select save_menu_check((:'job'::jsonb->>'menu_id')::uuid, 'changed', 5, '[]', '[{"name":"Ny"}]', 'Ny') \g /dev/null
+select pg_temp.is((select count(*) from menus where verification = 'outdated' and check_result = 'changed'), 1, 'ändrad meny blir inaktuell');
+select pg_temp.is((select count(*) from menu_imports where status = 'review' and warnings[1] like 'Restaurangen har%'), 1, 'ny meny väntar på granskning');
 \echo Säkerhetstester: OK

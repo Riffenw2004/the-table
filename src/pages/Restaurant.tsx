@@ -53,8 +53,8 @@ function MenuView({ name, dishes, hasDrinks, restaurant, footer, verified, outda
   const t = table.use()
   return <section className="menu" aria-label={name}>
     <h2 className="menu-title">{name}</h2>
-    {footer}{verified && <p className="quiet small center">Priser kontrollerade {new Date(verified).toLocaleDateString('sv-SE')}</p>}
-    {outdated && <p className="note center">Priserna är inte kontrollerade på över ett halvår och kan ha ändrats.</p>}
+    {footer}{verified && <p className="quiet small center">Priserna jämförda med källan {new Date(verified).toLocaleDateString('sv-SE')}</p>}
+    {outdated && <p className="note center">Menyn är inaktuell: restaurangen har ändrat den, eller så är priserna inte kontrollerade på över ett halvår.</p>}
     {groups.length > 2 && <nav className="jump" aria-label="Menyns delar">{groups.map(([c]) => <button key={c} onClick={() => document.getElementById(`m-${c}`)?.scrollIntoView({ behavior: 'smooth' })}>{CATEGORIES[c]}</button>)}</nav>}
     {groups.map(([c, list]) => <section key={c} id={`m-${c}`} className="course"><h3>{CATEGORIES[c]}</h3>
       <ul>{list.map((d) => { const n = t?.lines.find((l) => l.id === d.id)?.quantity ?? 0

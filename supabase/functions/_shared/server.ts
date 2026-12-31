@@ -30,7 +30,8 @@ const options = { auth: { persistSession: false, autoRefreshToken: false } }
 export const visitorDb = () => createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), options)
 /** Läser och skriver som den inloggade, så att databasens behörigheter gäller även här. */
 export const userDb = (req: Request) => createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), { ...options, global: { headers: { Authorization: req.headers.get('authorization') ?? '' } } })
-const serviceDb = () => createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), options)
+/** Går förbi behörigheterna. Bara för serverns egna uppgifter. */
+export const serviceDb = () => createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), options)
 
 export async function allowed(bucket: string, limit: number): Promise<boolean> {
   const { data, error } = await serviceDb().rpc('take_allowance', { p_bucket: bucket, p_limit: limit })
