@@ -178,7 +178,7 @@ export function composeDinner(menu: CatalogDish[], w: Wishes): { lines: Line[]; 
   const cocktail = (d: CatalogDish) => d.category !== 'drinks' || (!/alkoholfri|bricka/.test(fold(d.name)) && /cocktail|drink|aperiti|spritz|gin & tonic/.test(fold(d.section ?? '')) || /negroni|martini|spritz|gin tonic/.test(fold(d.name)))
   const hasCocktails = w.atmosphere.includes('bar') && menu.some((d) => d.category === 'drinks' && d.price !== null && cocktail(d))
   const pool = menu.filter(priced).filter((d) => !hasCocktails || cocktail(d)).filter(forDinner).filter((d) => w.max_dish === null || d.price <= w.max_dish)
-  const mains = pool.filter((d) => isMain(d) && d.price >= (limit / party >= 250 && (limit < Infinity || w.quality) ? 110 : 60)).sort((a, b) => a.price - b.price)
+  const mains = pool.filter((d) => isMain(d) && d.price >= (limit / party >= 250 && (limit < Infinity || w.quality) ? 110 : w.cheap && limit === Infinity ? 85 : 60) && !small(d) && !/mandlar|almonds|\boliv(er|es)\b|\bkid(s|z)?\b/.test(fold(d.name))).sort((a, b) => a.price - b.price)
   if (!mains.length) return null
   const concepts = conceptsByKey(w.concepts), covered = new Set<string>(), chosen: { d: CatalogDish & { price: number }; note: string | null }[] = []
   const guests: ('vegan' | 'vegetarian' | null)[] = [...Array(w.vegans).fill('vegan'), ...Array(w.vegetarians).fill('vegetarian')]
@@ -257,12 +257,15 @@ function awardedWithoutMenu(catalog: Catalog, w: Wishes, at?: { lat: number; lng
     .sort((a, b) => b.points - a.points).filter(({ r }) => { const k = fold(r.name); return !seen.has(k) && !!seen.add(k) })
     .map(({ r, award }) => ({ restaurant_id: r.id, slug: r.slug, name: r.name, reasons: [awardText(award)], caveats: ['Vi saknar menyn med priser här, så jag kan inte säga vad det kostar. Se restaurangens webbplats.'], lines: [], kind: 'options', party: Math.max(1, w.party ?? 1), total: null, per_person: null, verification: 'needs_verification', updated: '', source_url: null }))
 }
+const SUSHI = /sushi|\bmaki|nigiri|sashimi|\bpoke|\b\d+ (bitar|pieces|pcs)\b/
 export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: number } | null, limit = 3): Pick[] {
   const here: { lat: number; lng: number; from?: string } | null = placeAt(w.near) ?? at ?? null
   const menus = byRestaurant(catalog.dishes), concepts = conceptsByKey(w.concepts), without = conceptsByKey(w.without ?? []), party = Math.max(1, w.party ?? 1, w.vegetarians + w.vegans)
   const results: { pick: Pick; score: number }[] = [], exact = new Set<string>(), close = new Set<string>()
   for (const r of catalog.restaurants) {
-    const menu = without.length ? menus.get(r.id)?.filter((d) => !without.some((x) => matchScore(d, x) >= 2)) : menus.get(r.id)
+    // Thaikrogar med sushi på menyn ska inte föreslå sushi till den som vill äta thai.
+    const noSushi = w.cuisines.length > 0 && !concepts.length && !w.cuisines.some((x) => /sushi|japanese|asian/.test(x))
+    const menu = without.length || noSushi ? menus.get(r.id)?.filter((d) => !without.some((x) => matchScore(d, x) >= 2) && !(noSushi && SUSHI.test(fold(`${d.section ?? ''} ${d.name}`)))) : menus.get(r.id)
     if (!menu?.length || w.exclude.includes(r.id) || (w.restaurants.length && !w.restaurants.includes(r.id))) continue
     if (w.cuisines.length && !w.cuisines.some((x) => r.cuisines.includes(x))) continue
     if (w.district && r.district !== w.district) continue
@@ -328,7 +331,7 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
     const share = perPersonLimit(w); if (share && !w.cheap) score -= Math.max(0, 0.6 - dinner.total / party / share) * 8
     // "Billigt" ska märkas, och den som vill ha riktigt fin mat ska inte få det billigaste stället.
     if (w.cheap) score -= dinner.total / party / 20
-    else if (w.quality && !share) score += Math.min(dinner.total / party, 700) / 70
+    else if (w.quality && !share) score += Math.min(dinner.total / party, 330) / 60
     if (concepts.length && !dinner.covered.size) continue
     const names = concepts.filter((x) => dinner.covered.has(x.key)).map((x) => x.label.toLowerCase())
     if (names.length) reasons.push(`Har ${names.join(' och ')}`)

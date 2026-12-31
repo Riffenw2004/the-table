@@ -188,4 +188,12 @@ describe('vardagligt språk', () => {
   it('säger att uppgift om halal saknas', () => {
     expect(ask('halal kyckling').notes.join(' ')).toMatch(/ingen säker uppgift.*halal/)
   })
+  it('föreslår varken mandlar som middag eller sushi till den som vill ha thai', () => {
+    const own: Catalog = { restaurants: [rest('thai', ['thai'], []), rest('snack', [], [])], dishes: [
+      dish('thai', 'mains', '30 bitar familjesushi', 160), dish('thai', 'mains', 'Pad thai med kyckling', 165), dish('thai', 'mains', 'Röd curry', 170),
+      dish('snack', 'mains', 'Marconamandlar', 95), dish('snack', 'mains', 'Köttbullar', 145)] }
+    const thai = answerWithRules('thaimat för 2, max 400 per person', null, own, null, wed)
+    expect(thai.picks[0].lines.map((l) => l.name).join()).not.toMatch(/sushi/)
+    expect(answerWithRules('nåt gott och billigt ikväll', null, own, null, wed).picks.flatMap((p) => p.lines.map((l) => l.name))).not.toContain('Marconamandlar')
+  })
 })
