@@ -220,8 +220,9 @@ interface Raw { name: string; desc: string[]; hit: PriceHit; section: string | n
 /**
  * Prövar alla uppställningar på hela menyn och väljer den där namnen mest liknar namn och beskrivningarna beskrivningar.
  * confidence är avståndet till näst bästa uppställning per rätt; under ungefär 0,5 är valet osäkert.
+ * forced: uppställningen är redan känd, t.ex. för att en människa läst källan.
  */
-export function parseLayouts(text: string): { layout: Layout; confidence: number; dishes: DraftDish[] } | null {
+export function parseLayouts(text: string, forced?: Layout): { layout: Layout; confidence: number; dishes: DraftDish[] } | null {
   const lines = text.replace(/&nbsp;?/g, ' ').replace(/&amp;?/g, '&').split(/\r?\n/).map((l) => l.replace(/[\u00ad\u200b-\u200d\ufeff]/g, '').replace(/[.…]{4,}|(?:\. ){3,}/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 500 && !/^(?:pris|price|★ ?\S+|populär|nyhet|favorit|ny!?)\s*:?$/i.test(l))
   const blocks: Block[] = [{ section: null, sectionCategory: null, tokens: [] }]
   for (const line of lines) {
@@ -231,10 +232,10 @@ export function parseLayouts(text: string): { layout: Layout; confidence: number
     if (!hit && line.length <= 40 && !/[,.]/.test(line.replace(/\.$/, '')) && !NUMBERED.test(line) && headingCategory(line) && looksLikeHeading(line)) { blocks.push({ section: line.replace(/^[\s–—*-]+|[\s–—*.:-]+$/g, ''), sectionCategory: headingCategory(line), tokens: [] }); continue }
     here.tokens.push({ text: hit ? hit.rest.replace(/^(?:sek|kr|pris|från|price)\.?:?$/i, '') : line, hit })
   }
-  const whole = readBlocks(blocks); if (whole) return whole
+  const whole = readBlocks(blocks, forced); if (whole) return whole
   // Sidan blandar två uppställningar, t.ex. mat med beskrivning och dryck på en rad: läs varje sort för sig.
   const share = (b: Block) => { const h = b.tokens.filter((x) => x.hit); return h.filter((x) => x.text.length > 1).length / Math.max(h.length, 1) }
-  const parts = [blocks.filter((b) => share(b) >= 0.5), blocks.filter((b) => share(b) < 0.5)].map(readBlocks).filter((x) => x !== null).sort((a, b) => b.dishes.length - a.dishes.length)
+  const parts = [blocks.filter((b) => share(b) >= 0.5), blocks.filter((b) => share(b) < 0.5)].map((x) => readBlocks(x)).filter((x) => x !== null).sort((a, b) => b.dishes.length - a.dishes.length)
   if (!parts.length) return null
   const sure = parts.filter((x, i) => i === 0 || x.confidence >= 0.6)
   return { layout: sure[0].layout, confidence: sure[0].confidence, dishes: sure.flatMap((x) => x.dishes) }
@@ -257,10 +258,10 @@ function priceSide(blocks: Block[]): number {
   return after + before ? ((after - before) / (after + before)) * Math.min(1, (after + before) / 2) : 0
 }
 
-function readBlocks(blocks: Block[]): { layout: Layout; confidence: number; dishes: DraftDish[] } | null {
+function readBlocks(blocks: Block[], forced?: Layout): { layout: Layout; confidence: number; dishes: DraftDish[] } | null {
   const priced = blocks.flatMap((b) => b.tokens.filter((x) => x.hit)); if (priced.length < 3) return null
   const inline = priced.filter((x) => x.text.length > 1).length >= priced.length * 0.7, bare = priced.filter((x) => x.text.length > 1).length <= priced.length * 0.3
-  if (!inline && !bare) return null
+  if (!inline && !bare && !forced) return null
   const layouts: Layout[] = inline ? ['name$/desc', 'name/desc$'] : ['name/desc/$', 'name/$/desc', '$/name/desc']
   const side = bare ? priceSide(blocks) : 0
   // Texten mellan två priser delas upp olika beroende på uppställning. "loose" är rader som inte hör till någon rätt.
@@ -282,7 +283,7 @@ function readBlocks(blocks: Block[]): { layout: Layout; confidence: number; dish
     const worth = dishes.reduce((sum, d) => sum + (d.name ? Math.max(-3, Math.min(3, nameLikeness(d.name))) : -4) - (d.desc.length ? Math.max(-3, Math.min(3, nameLikeness(d.desc[0]))) * 0.8 : 0) - Math.max(0, d.desc.length - 3), 0)
     return { layout, dishes, score: (worth - loose * 0.7) / dishes.length + (layout === 'name/desc/$' ? side : layout === '$/name/desc' ? -side : 0) }
   }
-  const ranked = layouts.map(read).sort((a, b) => b.score - a.score), best = ranked[0]
+  const ranked = layouts.map(read).sort((a, b) => b.score - a.score), best = forced ? read(forced) : ranked[0]
   const plain = inline && !blocks.some((b) => b.tokens.some((x) => !x.hit)) // bara "namn pris", inget att välja på
   const dishes = best.dishes.flatMap((d): DraftDish[] => {
     const all = `${d.name} ${d.desc.join(' ')}`, name = d.name.replace(NUMBERED, '').replace(/\s*\((v\+?|ve|vg|veg\.?|l|g|gf|lf|n)(,\s*\w{1,2})*\)/gi, '').replace(/^[\s/•·*–—-]+|[\s./…·|–—:,-]+$/g, '').trim()
@@ -295,7 +296,7 @@ function readBlocks(blocks: Block[]): { layout: Layout; confidence: number; dish
     return [{ category: drink ? 'drinks' : categorize(title, d.section, d.sectionCategory), section: d.section, name: title.slice(0, 200), description: description || null, price: d.hit.price, price_note: d.hit.note, ingredients: [], allergens: readAllergens(all),
       vegetarian: diet.vegetarian ?? (['vegetarian', 'vegan'].includes(d.sectionCategory ?? '') || null), vegan: diet.vegan ?? (d.sectionCategory === 'vegan' || null), portion: portion?.[0] ?? null, portion_grams: portion ? Number(portion[1]) : null, issues: [] }]
   })
-  return { layout: best.layout, confidence: plain ? 3 : best.score - ranked[1].score, dishes }
+  return { layout: best.layout, confidence: plain || forced ? 3 : best.score - ranked[1].score, dishes }
 }
 
 /** Jämför varje rätt med källtexten. Det som inte går att hitta där flaggas, så att inget påhittat publiceras obemärkt. */
