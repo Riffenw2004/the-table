@@ -131,6 +131,9 @@ const skip = (line: string) => NOISE.test(line) || (NUTRITION.test(line) && line
 
 /** Regelbaserad tolkning av menytext. Tar bara med det som står där; osäkra rader hoppas över eller flaggas. */
 export function parseMenuText(text: string): DraftDish[] {
+  // Står beskrivningen och priset på samma rad under namnet, vinner den metod som prövar hela uppställningen.
+  const whole = parseLayouts(text)
+  if (whole && whole.confidence >= 1.5 && whole.dishes.length >= 6 && whole.layout === 'name/desc$') return whole.dishes
   const lines = text.split(/\r?\n/).map((l) => l.replace(/[\u00ad\u200b-\u200d\ufeff]/g, '').replace(/[\t\u00a0]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 500)
   const dishes: DraftDish[] = []
   let section: string | null = null, sectionCategory: Category | null = null, pending: string[] = [], last = null as DraftDish | null
@@ -202,6 +205,70 @@ export function parseMenuText(text: string): DraftDish[] {
     last = null
   }
   return dishes
+}
+
+/** Hur en meny är uppställd. "$" är priset, "/" radbrytning. */
+export type Layout = 'name$/desc' | 'name/desc$' | 'name/desc/$' | 'name/$/desc' | '$/name/desc'
+const NUMBERED = /^(?:(?:[Nn]r\.? ?)?[A-Za-z]{0,2}\d{1,3}\s?[.):]\s*(?=\p{L})|\d{1,3}\s+(?=\p{Lu}{2}))/u
+/** Positivt: raden läses som ett rättnamn. Negativt: som en beskrivning. */
+export function nameLikeness(line: string): number {
+  const bare = line.replace(NUMBERED, ''), commas = (bare.match(/,/g) ?? []).length, words = bare.split(' ').length
+  return (NUMBERED.test(line) ? 2.5 : 0) + (isShout(bare) && bare.length > 3 ? 1.5 : 0) + (words <= 4 ? 1 : words <= 7 ? 0 : -1) - Math.min(commas, 3) * 1.2 - (/^\p{Ll}/u.test(bare) ? 1.5 : 0) - (/[.!]$/.test(bare) ? 1 : 0)
+    - (/^(serveras|served|med|with|innehåller|topped|välj|inkl)\b/i.test(bare) ? 2 : 0) - (/^\(.*\)$/.test(bare) ? 2 : 0)
+}
+interface Raw { name: string; desc: string[]; hit: PriceHit; section: string | null; sectionCategory: Category | null }
+/**
+ * Prövar alla uppställningar på hela menyn och väljer den där namnen mest liknar namn och beskrivningarna beskrivningar.
+ * confidence är avståndet till näst bästa uppställning per rätt; under ungefär 0,5 är valet osäkert.
+ */
+export function parseLayouts(text: string): { layout: Layout; confidence: number; dishes: DraftDish[] } | null {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/[\u00ad\u200b-\u200d\ufeff]/g, '').replace(/[.…]{4,}|(?:\. ){3,}/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && l.length < 500)
+  type Token = { text: string; hit: PriceHit | null }
+  const blocks: { section: string | null; sectionCategory: Category | null; tokens: Token[] }[] = [{ section: null, sectionCategory: null, tokens: [] }]
+  for (const line of lines) {
+    const here = blocks.at(-1)!
+    if (skip(line)) { if (here.tokens.length) blocks.push({ ...here, tokens: [] }); continue }
+    const hit = readPrice(line)
+    if (!hit && line.length <= 40 && !/[,.]/.test(line.replace(/\.$/, '')) && !NUMBERED.test(line) && headingCategory(line) && looksLikeHeading(line)) { blocks.push({ section: line.replace(/^[\s–—*-]+|[\s–—*.:-]+$/g, ''), sectionCategory: headingCategory(line), tokens: [] }); continue }
+    here.tokens.push({ text: hit ? hit.rest.replace(/^(?:sek|kr|pris|från|price)\.?:?$/i, '') : line, hit })
+  }
+  const priced = blocks.flatMap((b) => b.tokens.filter((x) => x.hit)); if (priced.length < 3) return null
+  const inline = priced.filter((x) => x.text.length > 1).length >= priced.length * 0.7, bare = priced.filter((x) => x.text.length > 1).length <= priced.length * 0.3
+  if (!inline && !bare) return null
+  const layouts: Layout[] = inline ? ['name$/desc', 'name/desc$'] : ['name/desc/$', 'name/$/desc', '$/name/desc']
+  // Texten mellan två priser delas upp olika beroende på uppställning. "loose" är rader som inte hör till någon rätt.
+  const read = (layout: Layout) => {
+    const dishes: Raw[] = []; let loose = 0
+    for (const b of blocks) {
+      let { section, sectionCategory } = b
+      const at = b.tokens.flatMap((x, i) => (x.hit ? [i] : [])); if (!at.length) continue
+      const head = b.tokens.slice(0, at[0]).map((x) => x.text), gaps = at.map((i, k) => b.tokens.slice(i + 1, at[k + 1] ?? b.tokens.length).map((x) => x.text))
+      const push = (name: string, desc: string[], i: number) => dishes.push({ name, desc: desc.filter(Boolean), hit: b.tokens[at[i]].hit!, section, sectionCategory })
+      // Före en rätt kan en egen rubrik stå, t.ex. "Lahmacun & Pide": två namnlika rader i följd.
+      const lead = (g: string[]) => { while (g.length > 1 && nameLikeness(g[0]) > 0.5 && nameLikeness(g[1]) > 0.5 && !NUMBERED.test(g[0])) { section = g[0]; sectionCategory = headingCategory(g[0]) ?? sectionCategory; g = g.slice(1) } return g }
+      if (layout === 'name$/desc') { loose += head.length; at.forEach((i, k) => push(b.tokens[i].text, gaps[k], k)) }
+      else if (layout === 'name/desc$') { loose += gaps.at(-1)!.length; at.forEach((i, k) => { const g = lead(k ? gaps[k - 1] : head); push(g[0] ?? '', [...g.slice(1), b.tokens[i].text], k) }) }
+      else if (layout === 'name/desc/$') { loose += gaps.at(-1)!.length; at.forEach((_, k) => { const g = lead(k ? gaps[k - 1] : head); push(g[0] ?? '', g.slice(1), k) }) }
+      else if (layout === '$/name/desc') { loose += head.length; at.forEach((_, k) => push(gaps[k][0] ?? '', gaps[k].slice(1), k)) }
+      else { loose += Math.max(0, head.length - 1); at.forEach((_, k) => push((k ? gaps[k - 1] : head).at(-1) ?? '', k === at.length - 1 ? gaps[k] : gaps[k].slice(0, -1), k)) }
+    }
+    const worth = dishes.reduce((sum, d) => sum + (d.name ? Math.max(-3, Math.min(3, nameLikeness(d.name))) : -4) - (d.desc.length ? Math.max(-3, Math.min(3, nameLikeness(d.desc[0]))) * 0.8 : 0) - Math.max(0, d.desc.length - 3), 0)
+    return { layout, dishes, score: (worth - loose * 0.7) / dishes.length }
+  }
+  const ranked = layouts.map(read).sort((a, b) => b.score - a.score), best = ranked[0]
+  const plain = inline && !blocks.some((b) => b.tokens.some((x) => !x.hit)) // bara "namn pris", inget att välja på
+  const dishes = best.dishes.flatMap((d): DraftDish[] => {
+    const all = `${d.name} ${d.desc.join(' ')}`, name = d.name.replace(NUMBERED, '').replace(/\s*\((v\+?|ve|vg|veg\.?|l|g|gf|lf|n)(,\s*\w{1,2})*\)/gi, '').replace(/^[\s/•·*–—-]+|[\s./…·|–—:,-]+$/g, '').trim()
+    if (name.length < 2 || !/\p{L}{2}/u.test(name)) return []
+    let [title, description] = [name, d.desc.join(' ')]
+    if (!description) { const cut = name.match(/^(.{3,60}?)(?:\s+[–—|-]\s+|:\s+)(.{8,})$/); if (cut) [, title, description] = cut }
+    if (isShout(title) && title.length > 3) title = title[0] + title.slice(1).toLowerCase()
+    const portion = all.match(/\b(\d{2,4})\s?(?:g|gr|gram)\b/i), drink = VINTAGE.test(name) || (DRINK.test(all) && (!d.sectionCategory || d.sectionCategory === 'mains'))
+    const diet = dietOf(all)
+    return [{ category: drink ? 'drinks' : categorize(title, d.section, d.sectionCategory), section: d.section, name: title.slice(0, 200), description: description || null, price: d.hit.price, price_note: d.hit.note, ingredients: [], allergens: readAllergens(all),
+      vegetarian: diet.vegetarian ?? (['vegetarian', 'vegan'].includes(d.sectionCategory ?? '') || null), vegan: diet.vegan ?? (d.sectionCategory === 'vegan' || null), portion: portion?.[0] ?? null, portion_grams: portion ? Number(portion[1]) : null, issues: [] }]
+  })
+  return { layout: best.layout, confidence: plain ? 3 : best.score - ranked[1].score, dishes }
 }
 
 /** Jämför varje rätt med källtexten. Det som inte går att hitta där flaggas, så att inget påhittat publiceras obemärkt. */

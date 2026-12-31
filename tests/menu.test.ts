@@ -128,3 +128,8 @@ it('en blandad rubrik gör inte fisken vegetarisk', () => {
   const dishes = parseMenuText('FISK & VEGETARISKT\nGrillad piggvar 545\nVEGETARISKT\nSvamprisotto 255')
   expect(dishes.map((d) => [d.category, !!d.vegetarian])).toEqual([['seafood', false], ['vegetarian', true]])
 })
+
+it('läser menyer där beskrivningen och priset står under namnet', () => {
+  const text = ['Mix Grill', 'Adana Special', 'Lammfärsspett, stark paprika 199 kr', 'Urfaspett', 'Marinerade lammfiléer med olika kryddor, bulgur 199 kr', 'Çöp Şiş', '5 st små grillspett, hackat lammkött, sallad 269 kr', 'Lahmacun & Pide', 'Lahmacun', 'Tunt bröd, köttfärs, persilja 99 kr', 'Pide Döner', 'Dönerkebab, grönsaker, ost 184 kr', 'Pide Sucuk', 'Ost, fårost och kryddad turkisk sucuk 174 kr'].join('\n')
+  expect(parseMenuText(text).map((d) => [d.name, d.price])).toEqual([['Adana Special', 199], ['Urfaspett', 199], ['Çöp Şiş', 269], ['Lahmacun', 99], ['Pide Döner', 184], ['Pide Sucuk', 174]])
+})

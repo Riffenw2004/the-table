@@ -108,9 +108,9 @@ serve(async (raw, req) => {
       if (isPdf(page.bytes)) source = { pdf: page.bytes, text: await pdfText(page.bytes) }
       else if (/^image\//.test(page.type)) throw new Problem(422, 'url_is_image')
       else {
-        const charset = page.type.match(/charset=["']?([\w-]+)/i)?.[1] ?? 'utf-8'
+        const charset = page.type.match(/charset=["']?([\w-]+)/i)?.[1] ?? new TextDecoder('latin1').decode(page.bytes.subarray(0, 4000)).match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1] ?? 'utf-8'
         const html = new TextDecoder(/^(utf-?8|iso-8859-1|windows-1252|latin1)$/i.test(charset) ? charset : 'utf-8').decode(page.bytes)
-        source = { text: htmlToText(html) }; structured = jsonLdMenu(html); links = menuLinks(html, page.url); drinkLinks = menuLinks(html, page.url, 'drinks')
+        source = { text: htmlToText(html.includes('\uFFFD') && /utf-?8/i.test(charset) && (html.match(/\uFFFD/g)!.length > 5) ? new TextDecoder('windows-1252').decode(page.bytes) : html) }; structured = jsonLdMenu(html); links = menuLinks(html, page.url); drinkLinks = menuLinks(html, page.url, 'drinks')
       }
     } else if (body.action === 'text') source = { text: body.text }
     else {
