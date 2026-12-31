@@ -5,7 +5,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import type Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import { answerWithRules, awardFor, type Answer, caveatsFor, type Catalog, compareMenus, describe, drinksFor, freshness, NO_WISHES, type Pick, rank, remember, searchFor, understand, type Wishes } from '../_shared/concierge.ts'
-import { type Accolade, type CatalogDish, conceptFor, cuisineLabel, isVegan, isVegetarian, kr, matchScore, type Restaurant, VERIFICATION, wordPatterns } from '../_shared/catalog.ts'
+import { type Accolade, type CatalogDish, conceptFor, cuisineLabel, isVegan, isVegetarian, isWholeDish, kr, matchScore, type Restaurant, VERIFICATION, wordPatterns } from '../_shared/catalog.ts'
 import { fold, type Category } from '../_shared/menu.ts'
 import { aiProblem, allowed, claude, FALLBACK, MODEL, Problem, serve, visitorDb, visitorKey } from '../_shared/server.ts'
 
@@ -91,7 +91,7 @@ async function answerWithClaude(client: Anthropic, message: string, history: { r
         const concept = query ? conceptFor(query) : null, r = restaurant ? bySlug.get(restaurant) : null
         if (restaurant && !r) return 'Restaurangen finns inte i THE TABLE.'
         const ids = new Set(await readMenus(catalog, { ...NO_WISHES, intent: 'dish', concepts: concept ? [concept.key] : [], max_dish: max_price, vegetarians: diet === 'vegetarian' ? 1 : 0, vegans: diet === 'vegan' ? 1 : 0, district: restaurant ? null : w.district, restaurants: r ? [r.id] : [] }, here))
-        const hits = catalog.dishes.filter((d) => ids.has(d.restaurant_id)).map((d) => ({ d, s: concept ? matchScore(d, concept) : 1 })).filter(({ d, s }) => s > 0 && (!restaurant || d.slug === restaurant) && (max_price === null || (d.price !== null && d.price <= max_price)) && (!diet || (diet === 'vegan' ? isVegan(d) : isVegetarian(d))))
+        const hits = catalog.dishes.filter((d) => ids.has(d.restaurant_id)).map((d) => ({ d, s: concept ? (isWholeDish(d, concept) ? matchScore(d, concept) : 0) : 1 })).filter(({ d, s }) => s > 0 && (!restaurant || d.slug === restaurant) && (max_price === null || (d.price !== null && d.price <= max_price)) && (!diet || (diet === 'vegan' ? isVegan(d) : isVegetarian(d))))
           .sort((a, b) => b.s - a.s || (a.d.price ?? 1e9) - (b.d.price ?? 1e9))
         return JSON.stringify({ total: hits.length, dishes: hits.slice(0, 40).map(({ d }) => ({ restaurant: d.slug, ...show(d) })) })
       } }),

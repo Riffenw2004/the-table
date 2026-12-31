@@ -2,7 +2,7 @@
 // Den fungerar på egen hand utan AI-nyckel och är samtidigt verktygslådan som Claude använder.
 import { fold, type Category } from './menu.ts'
 import { DAY_NAMES, parseHours, servesDinner, stockholmNow } from './hours.ts'
-import { type Accolade, ATMOSPHERES, type CatalogDish, type Concept, CONCEPTS, CUISINES, conceptFor, cuisineLabel, dishWords, distanceKm, isEveryday, findConcepts, isVegan, isMain, isVegetarian, kr, matchScore, median, type Restaurant, VERIFICATION, type Verification } from './catalog.ts'
+import { type Accolade, ATMOSPHERES, type CatalogDish, type Concept, CONCEPTS, CUISINES, conceptFor, cuisineLabel, dishWords, distanceKm, isEveryday, findConcepts, isVegan, isMain, isVegetarian, isWholeDish, kr, matchScore, median, type Restaurant, VERIFICATION, type Verification } from './catalog.ts'
 
 export type Course = 'starter' | 'main' | 'dessert' | 'drink'
 export type Intent = 'dinner' | 'dish' | 'compare' | 'value'
@@ -296,7 +296,7 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
     }
     if (w.intent === 'dish' || w.intent === 'value') {
       const vegOnly = w.vegans > 0 ? isVegan : w.vegetarians > 0 ? isVegetarian : null
-      const hits = menu.filter((d) => w.intent !== 'value' || (forDinner(d) && (d.price ?? 0) >= 70)).filter((d) => isMain(d) || concepts.length).map((d) => ({ d, s: concepts.length ? Math.max(...concepts.map((x) => matchScore(d, x))) : 2 }))
+      const hits = menu.filter((d) => w.intent !== 'value' || (forDinner(d) && (d.price ?? 0) >= 70)).filter((d) => isMain(d) || concepts.length).map((d) => ({ d, s: concepts.length ? Math.max(...concepts.map((x) => (isWholeDish(d, x) ? matchScore(d, x) : 0))) : 2 }))
         // Den som vill ha en köttbit menar inte råbiff eller tataki som förrätt.
         .filter(({ d }) => !['starters', 'snacks', 'sides'].includes(d.category) || !w.concepts.some((k) => k === 'steak' || k === 'meat'))
         .filter(({ d, s }) => s >= 2 && (!vegOnly || vegOnly(d)) && (w.max_dish === null || (d.price !== null && d.price <= w.max_dish)))

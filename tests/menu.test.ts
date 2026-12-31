@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { checkAgainstSource, embeddedMenu, htmlToText, jsonLdMenu, parseMenuText, readPrice, robotsAllows } from '../supabase/functions/_shared/menu.ts'
+import { conceptFor, isWholeDish } from '../supabase/functions/_shared/catalog.ts'
+import type { Category } from '../supabase/functions/_shared/menu.ts'
 import { formatDay, isOpen, parseHours, servesDinner } from '../supabase/functions/_shared/hours.ts'
 
 const MENU = `À LA CARTE
@@ -139,4 +141,21 @@ describe('inbäddad meny', () => {
   const page = (o: unknown) => `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { categories: [{ name: 'Pizza', products: o }] } })}</script>`
   it('läser namn, pris i öre och rubrik, inte tillval', () => { const d = embeddedMenu(page(items)); expect(d).toHaveLength(8); expect(d[1]).toMatchObject({ name: 'Pizza 1', price: 121, category: 'pizza', section: 'Pizza' }) })
   it('andra valutor används aldrig', () => expect(embeddedMenu(page(items.map((x) => ({ ...x, currency: 'EUR' }))))).toEqual([]))
+})
+
+describe('tillägg och hela portioner', () => {
+  it('tar rättens pris, inte tillägget inom parentes', () => {
+    expect(readPrice('Perfect to add chicken or shrimps (35kr) (V) 159')).toMatchObject({ price: 159, note: null })
+    expect(readPrice('pancetta (35kr)(V) 174')?.price).toBe(174)
+    expect(readPrice('Risotto med svamp (+45:-) 189 kr')?.price).toBe(189)
+    expect(readPrice('Focaccia (49 kr)')?.price).toBe(49)
+  })
+  it('jämför bara hela portioner', () => {
+    const pasta = conceptFor('pasta')!, burger = conceptFor('burgare')!
+    const d = (name: string, price: number | null, category: Category = 'pasta', section: string | null = null) => ({ name, price, category, section })
+    for (const x of [d('Glutenfri pasta', 25, 'sides'), d('Extra tillbehör', 25), d('Crunchy ravioli', 49, 'starters'), d('Barnpasta', 85, 'pasta', 'Barnmeny'), d('Pasta al limone', 39)]) expect(isWholeDish(x, pasta), x.name).toBe(false)
+    for (const x of [d('Carbonara', 179), d('Pasta Bolognese', 99), d('Pasta i vitlökssås', 145), d('Dagens pasta', null)]) expect(isWholeDish(x, pasta), x.name).toBe(true)
+    expect(isWholeDish(d('Hamburgare', 65, 'burgers'), burger)).toBe(true)
+    expect(isWholeDish(d('Hamburgerdressing', 20, 'sides'), burger)).toBe(false)
+  })
 })

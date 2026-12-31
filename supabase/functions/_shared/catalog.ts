@@ -147,8 +147,21 @@ export const shownCategory = (d: Pick<CatalogDish, 'category' | 'name' | 'descri
 export const isVegetarian = (d: Pick<CatalogDish, 'vegetarian' | 'vegan' | 'category'> & { name?: string; description?: string | null }) => !plainMeat(d) && (d.vegetarian === true || d.vegan === true || d.category === 'vegetarian' || d.category === 'vegan')
 export const isVegan = (d: Pick<CatalogDish, 'vegan' | 'category'> & { name?: string; description?: string | null }) => !plainMeat(d) && (d.vegan === true || d.category === 'vegan')
 export const MAIN_CATEGORIES: Category[] = ['mains', 'pasta', 'pizza', 'grill', 'seafood', 'sushi', 'burgers', 'vegetarian', 'vegan']
+const ADD_ON = /^(extra|valfri\w*|byt)\b|\btillbehor\b|\btillagg\b|tillkommer|pizza ?sall?ad|^delad pizza|^glutenfri\w*( (pasta|botten|deg|pizza\w*))?$|\bglutenfri\w* (botten|pizzabotten|deg)\b/
+const SIDE = /(sas|sauce|dressing|dipp?|majo|majonnas|mayo|aioli|bearnaise|smor|chutney|raita|tzatziki|naan|\bnan|roti|paratha|parantha|chapati|papadam|pommes( frites)?|fries|klyftpotatis|potatis|\bris|\brice|brod|bread|coleslaw|cole slaw|kimchi|edamame|oliver|olives)$/
+/** Tillbehör och tillägg: "Extra kyckling", "Glutenfri botten", "Bearnaisesås 35 kr". Aldrig en egen rätt. */
+export const isExtra = (d: { name: string; price: number | null }) => { const n = fold(d.name).trim(); return ADD_ON.test(n) || ((d.price ?? 99) < 70 && SIDE.test(n) && !/ (med|with) /.test(n)) }
+const CHILD = /\bbarn(?!s\b)|\bbambin[oi]\b|\bkid(s|z)?\b/
+/** Under de här priserna är det en smårätt, en bit eller ett tillägg, inte en hel portion att jämföra med. */
+const PORTION_FROM: Record<string, number> = { pasta: 75, pizza: 75, steak: 100, burger: 55, cheeseburger: 55, ramen: 75, meatballs: 75, schnitzel: 75, risotto: 75, sushi: 50 }
+/** En hel portion för en vuxen, så att jämförelser gäller samma sak. */
+export const isWholeDish = (d: Pick<CatalogDish, 'name' | 'price' | 'category' | 'section'>, concept?: Concept) => {
+  const from = concept ? PORTION_FROM[concept.key] : undefined
+  return !isExtra(d) && !CHILD.test(fold(`${d.name} ${d.section ?? ''}`)) && !(from && (d.category === 'sides' || (d.price !== null && d.price < (d.category === 'starters' || d.category === 'snacks' ? Math.max(from, 75) : from))))
+}
 /** Huvudrätt: rätt kategori, men inte ostron, löjrom eller annat som menyn själv listar som förrätt eller tillbehör. */
-export const isMain = (d: Pick<CatalogDish, 'category' | 'section'>) => MAIN_CATEGORIES.includes(d.category)
+export const isMain = (d: Pick<CatalogDish, 'category' | 'section'> & { name?: string; price?: number | null }) => MAIN_CATEGORIES.includes(d.category)
+  && !(d.name && isExtra({ name: d.name, price: d.price ?? null })) && (d.price ?? 99) >= 50
   && !/forratt|starter|antipast|smaratt|smaserv|gourmandis|ostrich|\blojrom|caviar|kaviar|cavial|\bostron|^(ra ?)?skaldjur$|\bra(w|h)? ?bar\b/.test(fold(d.section ?? ''))
 export function distanceKm(a: { lat: number; lng: number }, b: { lat: number | null; lng: number | null }): number | null {
   if (b.lat === null || b.lng === null) return null

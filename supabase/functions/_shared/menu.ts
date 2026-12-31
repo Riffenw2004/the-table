@@ -56,7 +56,9 @@ const toNumber = (s: string) => Number(s.replace(/[ .\u00a0]/g, ''))
 
 interface PriceHit { price: number | null; note: string | null; rest: string }
 /** Hittar priset i en rad. Två priser (liten/stor) ger lägsta priset och en anteckning med båda. */
-export function readPrice(line: string): PriceHit | null {
+export function readPrice(raw: string): PriceHit | null {
+  // "Lägg till kyckling (35kr) (V) 159": tillägget inom parentes är inte rättens pris när priset står efter.
+  const line = raw.replace(/\(\s*\+?\s*\d{1,3}\s*(?:kr|:-|:–|sek)\s*\)(?=\s*(?:\([^)\d]*\)\s*)*\d{2,4}\s*(?:kr|:-|:–)?\s*$)/i, ' ')
   const sized = line.match(SIZED)
   if (sized) {
     const values = [...sized[0].matchAll(/(?:½|1\/[12]|\d+ ?(?:g|cl|st))\s*\/?\s*(\d{2,5})/gi)].map((m) => Number(m[1])).filter((v) => v >= 10 && v < 20000)
