@@ -26,13 +26,18 @@ const SavedWishes = z.object({
 type Listed = Restaurant & { dishes: number }
 let cache: { at: number; restaurants: Listed[]; menued: Set<string> } | null = null
 async function ask<T>(name: string, args?: Record<string, unknown>): Promise<T> {
-  const { data, error } = await visitorDb().rpc(name, args)
-  if (error) throw error
-  return data as T
+  for (let attempt = 1; ; attempt++) {
+    const { data, error } = await visitorDb().rpc(name, args)
+    if (!error) return data as T
+    // En hårt belastad databas avbryter frågan: vänta lite och försök igen.
+    if (attempt === 3 || !/57014|timeout|fetch/i.test(`${error.code} ${error.message}`)) throw error
+    await new Promise((done) => setTimeout(done, attempt * 400))
+  }
 }
 async function allRestaurants() {
   if (!cache || Date.now() - cache.at > 300_000) {
-    const restaurants = await ask<Listed[]>('concierge_restaurants')
+    let restaurants: Listed[]
+    try { restaurants = await ask<Listed[]>('concierge_restaurants') } catch (e) { if (cache) return cache; throw e }
     cache = { at: Date.now(), restaurants, menued: new Set(restaurants.filter((r) => r.dishes > 0).map((r) => r.id)) }
   }
   return cache
@@ -42,7 +47,7 @@ async function readMenus(catalog: Catalog, w: Wishes, here: { lat: number; lng: 
   const ids = w.restaurants.length ? w.restaurants.slice(0, 12) : await ask<string[]>('concierge_candidates', searchFor(w, here))
   const have = new Set(catalog.dishes.filter((d) => !drinks || d.category === 'drinks').map((d) => d.restaurant_id)), missing = ids.filter((id) => !have.has(id))
   if (!missing.length) return ids
-  const fresh = await Promise.all(Array.from({ length: Math.ceil(missing.length / 15) }, (_, i) => ask<CatalogDish[]>('concierge_menus', { p_ids: missing.slice(i * 15, i * 15 + 15), p_drinks: drinks })))
+  const fresh = await Promise.all(Array.from({ length: Math.ceil(missing.length / 30) }, (_, i) => ask<CatalogDish[]>('concierge_menus', { p_ids: missing.slice(i * 30, i * 30 + 30), p_drinks: drinks })))
   const gone = new Set(missing); catalog.dishes = [...catalog.dishes.filter((d) => !gone.has(d.restaurant_id)), ...fresh.flat()]
   return ids
 }
