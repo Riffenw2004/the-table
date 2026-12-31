@@ -34,6 +34,11 @@ export function toAppError(e: any): AppError {
   return new AppError(e?.code in ERRORS ? e.code : Object.keys(ERRORS).find((k) => text.includes(k)) ?? (/fetch|network|load failed/i.test(text) ? 'offline' : e?.code === '42501' ? 'not_allowed' : 'unexpected'), e)
 }
 export function must<T>(r: { data: T; error: unknown }): NonNullable<T> { if (r.error) throw toAppError(r.error); return r.data as NonNullable<T> }
+/** Servern lämnar högst 1 000 rader åt gången, så långa listor hämtas i omgångar. */
+export async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+  const rows: T[] = []
+  for (;;) { const part = must(await page(rows.length, rows.length + 999)) as T[]; rows.push(...part); if (part.length < 1000) return rows }
+}
 export async function callFunction<T>(name: string, body: unknown): Promise<T> {
   const { data, error } = await db.functions.invoke(name, { body: body as Record<string, unknown> })
   if (!error) return data as T

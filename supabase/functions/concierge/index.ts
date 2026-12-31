@@ -6,6 +6,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import { answerWithRules, type Answer, caveatsFor, type Catalog, compareMenus, describe, freshness, NO_WISHES, type Pick, rank, remember, understand, type Wishes } from '../_shared/concierge.ts'
 import { type CatalogDish, conceptFor, cuisineLabel, isVegan, isVegetarian, kr, matchScore, VERIFICATION } from '../_shared/catalog.ts'
+import { fold } from '../_shared/menu.ts'
 import { aiProblem, allowed, claude, FALLBACK, MODEL, Problem, serve, visitorDb, visitorKey } from '../_shared/server.ts'
 
 const Body = z.object({
@@ -18,6 +19,7 @@ const SavedWishes = z.object({
   intent: z.enum(['dinner', 'dish', 'compare', 'value']), party: z.number().int().min(1).max(40).nullable(), per_person: num, total: num, max_dish: num,
   cuisines: ids, concepts: ids, vegetarians: z.number().int().min(0).max(40), vegans: z.number().int().min(0).max(40), atmosphere: ids, district: z.string().max(80).nullable(),
   day: z.number().int().min(0).max(6).nullable(), courses: z.array(z.enum(['starter', 'main', 'dessert', 'drink'])).max(4), allergies: ids, restaurants: ids, exclude: ids,
+  near: z.enum(['city']).nullish(),
   last: z.object({ ids, cheapest: z.number().nullable() }),
 })
 
@@ -62,11 +64,13 @@ const Reply = z.object({
 
 async function answerWithClaude(client: Anthropic, message: string, history: { role: 'user' | 'assistant'; content: string }[], w: Wishes, catalog: Catalog, here: { lat: number; lng: number } | null): Promise<Answer> {
   const dishById = new Map(catalog.dishes.map((d) => [d.id, d])), bySlug = new Map(catalog.restaurants.map((r) => [r.slug, r]))
+  const menued = new Set(catalog.dishes.map((d) => d.restaurant_id))
   const amounts = new Set<number>()
   const show = (d: CatalogDish) => { if (d.price !== null) amounts.add(Math.round(d.price)); return { dish_id: d.id, name: d.name, description: d.description, category: d.category, price: d.price, price_note: d.price_note, estimated: d.price_estimated || undefined, vegetarian: isVegetarian(d) || null, vegan: isVegan(d) || null, allergens: d.allergens, portion: d.portion } }
   const about = (slug: string) => { const r = bySlug.get(slug)!, menu = catalog.dishes.filter((d) => d.restaurant_id === r.id); return { slug, name: r.name, cuisines: r.cuisines.map(cuisineLabel), district: r.district, atmosphere: r.atmosphere, character: r.character, opening_hours: r.opening_hours, rating: r.rating, menu_status: menu.length ? VERIFICATION[freshness(menu).verification] : 'Meny saknas', menu_updated: menu.length ? freshness(menu).updated.slice(0, 10) : null } }
   const tools = [
-    betaZodTool({ name: 'list_restaurants', description: 'Alla restauranger i THE TABLE med kök, stadsdel, stämning, öppettider och menystatus.', inputSchema: z.object({}), run: () => JSON.stringify(catalog.restaurants.map((r) => about(r.slug))) }),
+    betaZodTool({ name: 'list_restaurants', description: 'Restauranger i THE TABLE med kök, stadsdel, stämning, öppettider och menystatus. De med meny kommer först; högst 60 visas.', inputSchema: z.object({ query: z.string().nullable().describe('Namn, kök eller stadsdel'), with_menu: z.boolean() }),
+      run: ({ query, with_menu }) => { const hits = catalog.restaurants.map((r) => ({ r, menu: menued.has(r.id) })).filter(({ r, menu }) => (menu || !with_menu) && (!query || fold(`${r.name} ${r.district ?? ''} ${r.cuisines.map(cuisineLabel).join(' ')}`).includes(fold(query)))).sort((a, b) => Number(b.menu) - Number(a.menu)); return JSON.stringify({ total: hits.length, restaurants: hits.slice(0, 60).map(({ r }) => about(r.slug)) }) } }),
     betaZodTool({ name: 'search_dishes', description: 'Söker rätter i alla publicerade menyer. Lämna query tom för att bara filtrera.', inputSchema: z.object({ query: z.string().nullable(), max_price: z.number().nullable(), diet: z.enum(['vegetarian', 'vegan']).nullable(), restaurant: z.string().nullable().describe('slug') }),
       run: ({ query, max_price, diet, restaurant }) => {
         const concept = query ? conceptFor(query) : null
@@ -123,7 +127,7 @@ serve(async (raw, req) => {
     // Historiken måste börja med gästen och växla; allt annat kastas.
     const history = body.data.history.filter((h, i, a) => h.role === (i % 2 ? 'assistant' : 'user') && a[i - 1]?.role !== h.role)
     if (history.length % 2) history.pop()
-    try { return await answerWithClaude(client, message, history, understand(message, before ?? NO_WISHES, catalog.restaurants), catalog, here ?? null) }
+    try { return await answerWithClaude(client, message, history, understand(message, before ?? NO_WISHES, catalog.restaurants, new Date(), catalog.dishes), catalog, here ?? null) }
     catch (e) { console.error('concierge', aiProblem(e), e) }
   }
   return answerWithRules(message, before, catalog, here)

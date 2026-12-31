@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router-dom'
 import { VERIFICATION } from '../../supabase/functions/_shared/catalog.ts'
 import { fold } from '../../supabase/functions/_shared/menu.ts'
-import { db, FULL, type FullRestaurant, must, toAppError, useLoad } from '../lib.ts'
+import { allRows, db, FULL, type FullRestaurant, must, toAppError, useLoad } from '../lib.ts'
 import { Failed, Waiting } from '../ui.tsx'
 import { EditRestaurant } from './Edit.tsx'
 import { MenuEditor } from './MenuEditor.tsx'
@@ -52,8 +52,8 @@ function Access({ session }: { session: Session }) {
 function List({ admin, mine }: { admin: boolean; mine: string[] }) {
   const go = useNavigate(), [q, setQ] = useState(''), [message, setMessage] = useState('')
   const { data, error, reload } = useLoad(async () => {
-    const [r, i] = await Promise.all([admin ? db.from('restaurants').select(FULL).order('name') : db.from('restaurants').select(FULL).in('id', mine).order('name'), db.from('menu_imports').select('id, restaurant_id, method, source_url, created_at, items').eq('status', 'review').order('created_at', { ascending: false })])
-    return { restaurants: must(r) as unknown as FullRestaurant[], waiting: must(i) as { id: string; restaurant_id: string; items: unknown[] }[] }
+    const [r, i] = await Promise.all([allRows<FullRestaurant>((a, b) => (admin ? db.from('restaurants').select(FULL) : db.from('restaurants').select(FULL).in('id', mine)).order('name').order('id').range(a, b)), db.from('menu_imports').select('id, restaurant_id, method, source_url, created_at, items').eq('status', 'review').order('created_at', { ascending: false })])
+    return { restaurants: r, waiting: must(i) as { id: string; restaurant_id: string; items: unknown[] }[] }
   }, [])
   if (error) return <Failed error={error} retry={reload} />
   if (!data) return <Waiting>Hämtar restauranger</Waiting>

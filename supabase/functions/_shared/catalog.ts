@@ -43,7 +43,7 @@ const MEAT = /entrecote|ryggbiff|oxfile|flank ?steak|flankstek|\bsteaks?\b|rib ?
 export const CONCEPTS: [RegExp, Concept][] = [
   [/chees\w* ?burg|ostburg/, c('cheeseburger', 'Cheeseburgare', /chees\w* ?burg|ostburg/, ['cheeseburg', 'cheese burg', 'ostburg', 'burg'], undefined, /burg(are|er)/)],
   [/burgare|burger/, c('burger', 'Burgare', /burg(are|er)/, ['burgare', 'burger'], ['burgers'])],
-  [/steak|\bbiff|entrecote|oxfile|ryggbiff/, c('steak', 'Steak', MEAT, ['steak', 'entrec', 'ryggbiff', 'oxfil', 'flank', 'rib eye', 'ribeye', 'sirloin', 'bavette', 'tagliata', 'biff', 'boeuf', 'chateaubriand', 'tournedos'])],
+  [/steak|rib ?eye|sirloin|flank|bavette|tournedos|\bbiff|entrecote|oxfile|ryggbiff/, c('steak', 'Steak', MEAT, ['steak', 'entrec', 'ryggbiff', 'oxfil', 'flank', 'rib eye', 'ribeye', 'sirloin', 'bavette', 'tagliata', 'biff', 'boeuf', 'chateaubriand', 'tournedos'])],
   [/\bkott(?!bull|fri)|\bmeat\b/, c('meat', 'Kött', new RegExp(MEAT.source + '|lamm|flask|\\bpork|\\bbeef|\\bkalv|\\bveal|schnitzel|\\bhjort|\\bren(filet|stek)?\\b|\\bvilt|brisket|hogrev|\\boxkind'), ['steak', 'entrec', 'biff', 'oxfil', 'flank', 'lamm', 'fläsk', 'pork', 'beef', 'kalv', 'veal', 'köttbull', 'schnitzel', 'hjort', 'högrev', 'oxkind'], ['grill'])],
   [/pasta|spagh?etti|carbonara|tagliatelle|gnocchi|lasagne/, c('pasta', 'Pasta', /pasta|spagh?etti|tagliatell|rigaton|penne|linguin|pappardell|gnocchi|raviol|tortellin|carbonara|lasagn|bucatin|orecchiett|cacio e pepe|bolognes|mafald|casarecc|paccheri|tagliolin/, ['pasta', 'spaghetti', 'tagliatell', 'rigaton', 'penne', 'linguin', 'pappardell', 'gnocchi', 'raviol', 'tortellin', 'carbonara', 'lasagn', 'bucatin', 'tagliolin', 'cacio'], ['pasta'])],
   [/pizz/, c('pizza', 'Pizza', /pizz|margh?erit|calzone|napoletan|capricciosa/, ['pizza', 'margherita', 'margarita', 'calzone', 'capricciosa'], ['pizza'])],
@@ -55,9 +55,41 @@ export const CONCEPTS: [RegExp, Concept][] = [
   [/risotto/, c('risotto', 'Risotto', /risott/, ['risott'])], [/\btaco/, c('tacos', 'Tacos', /\btaco/, ['taco'])], [/ramen/, c('ramen', 'Ramen', /ramen/, ['ramen'])],
   [/ostron|oyster/, c('oysters', 'Ostron', /ostron|oyster/, ['ostron', 'oyster'])], [/sallad|salad/, c('salad', 'Sallad', /sallad|salad|caesar/, ['sallad', 'salad', 'caesar'])],
   [/kyckling|chicken/, c('chicken', 'Kyckling', /kyckling|chicken|\bpollo|majskyckling/, ['kyckling', 'chicken', 'pollo'])], [/\blamm|\blamb/, c('lamb', 'Lamm', /lamm|\blamb/, ['lamm', 'lamb'])],
+  [/lax|salmon/, c('salmon', 'Lax', /lax|salmon/, ['lax', 'salm'])],
+  [/torsk|\bcod\b|codfish/, c('cod', 'Torsk', /torsk|\bcod\b|codfish/, ['torsk', 'cod'])],
+  [/\broding|arctic char|salmerino/, c('char', 'Röding', /\broding|arctic char|salmerino/, ['röding', 'salmerino'])],
+  [/tonfisk|\btuna|\btonno/, c('tuna', 'Tonfisk', /tonfisk|\btuna|\btonno/, ['tonfisk', 'tuna', 'tonno'])],
+  [/\bsill|matjes|stromming|herring|\bs\.?o\.?s\b/, c('herring', 'Sill & strömming', /\bsill|matjes|stromming|herring|\bs\.?o\.?s\b/, ['sill', 'matjes', 'strömming', 'sos', 's.o.s'])],
+  [/moules|mussl|mussel|vongole/, c('mussels', 'Musslor', /moules|mussl|mussel|vongole/, ['moules', 'mussl', 'mussel', 'vongole'])],
+  [/hummer|lobster|aragosta/, c('lobster', 'Hummer', /hummer|lobster|aragosta/, ['hummer', 'lobster', 'aragosta'])],
+  [/\brak(or|a|sallad)|scampi|shrimp|gamba|gamberi/, c('shrimp', 'Räkor', /\brak(or|a|sallad)|scampi|shrimp|gamba|gamberi/, ['räk', 'scampi', 'gamb'])],
+  [/blackfisk|calamar|octopus/, c('calamari', 'Bläckfisk', /blackfisk|calamar|octopus/, ['bläckfisk', 'calamar'])],
+  [/\bank(a|brost|lar)?\b|\bduck/, c('duck', 'Anka', /\bank(a|brost|lar)?\b|\bduck/, ['ank'])],
+  [/\bhjort|\bren(inn|skav|filet|stek)|\balg|\bvilt|kronhjort/, c('game', 'Vilt', /\bhjort|\bren(inn|skav|filet|stek)|\balg|\bvilt|kronhjort/, ['hjort', 'ren', 'älg', 'vilt'])],
+  [/kalvlever|calf.s liver/, c('liver', 'Kalvlever', /kalvlever|calf.s liver/, ['kalvlever'])],
+  [/kroppkak/, c('dumplings', 'Kroppkakor', /kroppkak/, ['kroppkak'])],
+  [/halloumi/, c('halloumi', 'Halloumi', /halloumi/, ['halloumi'])],
+  [/kebab|doner/, c('kebab', 'Kebab', /kebab|doner/, ['kebab'])],
+  [/dumpling|gyoza/, c('dumpling', 'Dumplings', /dumpling|gyoza/, ['dumpling', 'gyoza'])],
+  [/\bcurry|tikka|masala|korma/, c('curry', 'Curry', /\bcurry|tikka|masala|korma/, ['curry', 'tikka', 'masala'])],
+  [/tryffel(?!ar)|tartufo|truffle/, c('truffle', 'Tryffel', /tryffel(?!ar)|tartufo|truffle/, ['tryffel', 'tartufo', 'truffle'])],
+  [/sopp(a|or)|\bsoup|zuppa/, c('soup', 'Soppa', /sopp(a|or)|\bsoup|zuppa/, ['sopp', 'soup'])],
   [/skaldjur|seafood|\braek|\brak(or|a)\b/, c('shellfish', 'Skaldjur', /skaldjur|\brak(or|a)?\b|hummer|lobster|krabb|crab|mussl|mussel|ostron|oyster|havskraft|scampi|shrimp|prawn/, ['skaldjur', 'räk', 'hummer', 'lobster', 'krabb', 'mussl', 'ostron', 'havskräft', 'scampi', 'shrimp', 'prawn'], ['seafood'])],
   [/\bfisk|\bfish/, c('fish', 'Fisk', /fisk|\bfish|\blax|salmon|torsk|\bcod\b|roding|\bgos\b|tonfisk|tuna|piggvar|halleflundra|sill|stromming|havsabborre/, ['fisk', 'fish', 'lax', 'salmon', 'torsk', 'cod', 'röding', 'gös', 'tonfisk', 'tuna', 'piggvar', 'hälleflundra', 'sill', 'strömming'], ['seafood'])],
 ]
+const EVERYDAY = new Set(('god goda gott godaste bra bast basta stor stora liten lilla hel hela halv kvall ikvall idag imorgon lunch middag brunch frukost person personer kosta kostar max under over runt vill ska att har finns nagon nagot nagra sugen hungrig ata mat ratt ratter stockholm stan city '
+  + 'pers rodvin rott vitt vitvin bubbel champagne allergisk allergi fredag lordag sondag mandag tisdag onsdag torsdag treratters treratter tvaratters tvarratters treratters avsmakning trevlig mysig fancy hitta hittar vart veta behover nagonstans restaurangen tips forslag dagens veckans meny menyn restaurang restauranger krog stalle husets klassisk klassiska svensk svenska fransk franska italiensk italienska asiatisk hemlagad hemgjord varm kall farsk grillad stekt tre fyra fem sex sju atta barn barnen tallrik tallrikar var vara mina mamma pappa farsan morsan forratt efterratt '
+  + 'huvudratt vegansk veganskt vegetarisk vegetariskt drink vin enkel enkelt snabb snabbt lite mycket mer mest gillar alskar tycker kanske garna gott riktigt jattegod alla andra annan annat billig billigt billigare dyr dyrt lyxig nara har dar den det dem ett inte utan med och eller for fran till som man kan jag mig oss ni nu sen sedan '
+  + 'ute inne helst valfri valfria extra style served with and the special plate menu our från').split(' '))
+export const isEveryday = (word: string) => EVERYDAY.has(word)
+/** Ord ur gästens mening som är namn på något i menyerna, t.ex. "piccata". Används när inget känt begrepp passar. */
+export function dishWords(text: string, dishes: Pick<CatalogDish, 'name' | 'category'>[]): string[] {
+  const names = dishes.filter((d) => d.category !== 'drinks').flatMap((d) => fold(d.name).split(/[^a-z0-9]+/)).filter((x) => x.length > 3)
+  const stem = (x: string) => (x.length > 5 ? x.replace(/(arna|erna|orna|en|et|ar|er|or|n)$/, '') : x)
+  // Hela ord, eller slutet på en sammansättning: "piccata" hittar "kalvpiccata", men "pers" hittar aldrig "persika".
+  const known = new Set(names.map(stem))
+  return [...new Set(fold(text).split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !EVERYDAY.has(x)).map(stem).filter((x) => x.length > 3 && known.has(x) || (x.length > 4 && names.some((n) => stem(n).endsWith(x)))))].slice(0, 2)
+}
 export function findConcepts(text: string): Concept[] {
   let left = fold(text); const out: Concept[] = []
   for (const [re, concept] of CONCEPTS) if (re.test(left)) { out.push(concept); left = left.replace(new RegExp(re.source, 'g'), ' ') }
@@ -78,6 +110,7 @@ export function matchScore(dish: Pick<CatalogDish, 'name' | 'description' | 'cat
   const name = fold(dish.name)
   // Råbiff är inte en steak, och en pizza som heter "Cacio e pepe" är inte pasta.
   if ((concept.key === 'steak' && /rabiff|tartar/.test(name)) || (concept.key === 'pasta' && dish.category === 'pizza')) return 0
+  if ((concept.key === 'fish' || concept.key === 'seafood') && !concept.strong.test(name) && /ostron|oyster|ostrich|antipast|caviar|kaviar/.test(name)) return 1
   if (concept.key === 'meat' && /kottbull|meatball|rabiff|tartar/.test(name)) return 2
   if (concept.strong.test(name)) return ['sides', 'desserts'].includes(dish.category) ? 1 : 3
   if (concept.categories?.includes(dish.category) || concept.weak?.test(name)) return 2

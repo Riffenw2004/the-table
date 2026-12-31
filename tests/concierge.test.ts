@@ -58,7 +58,7 @@ describe('svarar från menyerna', () => {
     expect(ask('middag för två, max 90 kr per person').picks).toEqual([]); const a = ask('middag för två veganer'); expect(a.picks).toEqual([]); expect(a.text).toContain('Ingen meny')
   })
   it('en ny fråga om en rätt ärver inte förra sällskapet', () => { const a = ask('italienskt för fyra på lördag, en vegetarian'); expect(ask('Var finns en steak under 300 kr?', a.wishes).picks.map((p) => p.slug)).toEqual(['biffen']) })
-  it('säger vad som släpptes', () => expect(ask('vi är två, koreanskt').notes[0]).toContain('typen av kök'))
+  it('byter aldrig ut ett kök som saknas', () => { const a = ask('vi är två, koreanskt'); expect(a.picks).toEqual([]); expect(a.text).toContain('innehåller koreansk mat') })
   it('billigare och jämförelse bygger vidare på förra svaret', () => {
     const a = ask('italienskt för två på torsdag'), b = ask('något billigare', a.wishes)
     expect(b.picks.every((p) => p.per_person! < a.wishes.last.cheapest!)).toBe(true)
@@ -81,6 +81,24 @@ it('ostron räknas inte som huvudrätt, råbiff inte som steak och en pizza inte
     dish('hav', 'grill', 'Ryggbiff', 295), dish('hav', 'pizza', 'Lunchpizza Cacio e pepe', 145)] }
   const q = (m: string) => answerWithRules(m, null, menu, null, wed)
   expect(q('Var hittar jag en bra steak under 300 kr?').picks[0].lines.map((l) => l.name)).toEqual(['Ryggbiff'])
-  expect(q('Bäst pasta under 200 kr?').notes.join()).toContain('bortsåg från vilken rätt')
+  expect(q('Bäst pasta under 200 kr?').picks).toEqual([])
   expect(q('Vilken restaurang ger mest mat för pengarna?').picks[0].lines.some((l) => l.name === 'Ostron')).toBe(false)
+})
+
+it('restaurangnamn som är vanliga ord kapar inte frågan, och en krog utan meny sägs sakna meny', () => {
+  const big: Catalog = { ...cat, restaurants: [...cat.restaurants, rest('a', [], [], { name: 'Pasta' }), rest('b', [], [], { name: 'Drinken' }), rest('c', [], [], { name: 'Lilla Hörnet' })] }
+  expect(answerWithRules('Vilken restaurang har bäst pasta under 200 kr?', null, big, null, wed).picks.length).toBeGreaterThan(0)
+  expect(answerWithRules('Jag vill ha kött och sedan drinken i baren', null, big, null, wed).wishes.restaurants).toEqual([])
+  expect(answerWithRules('Vad finns på Lilla Hörnet?', null, big, null, wed).text).toContain('ingen meny för Lilla Hörnet')
+})
+
+it('lax med farsan i city: rätten släpps aldrig i tysthet', () => {
+  const menu: Catalog = { restaurants: [rest('hav', [], []), rest('burg', [], [])], dishes: [dish('hav', 'mains', 'Lenrimmad fjordlax', 325), dish('burg', 'burgers', 'Hamburgare', 150), dish('hav', 'mains', 'Vitello piccata', 295)] }
+  const first = answerWithRules('Är jävligt sugen på någon god lax jag & farsan ska äta. Vi är i Stockholm city nu', null, menu, null, wed)
+  expect(first.wishes).toMatchObject({ party: 2, concepts: ['salmon'], near: 'city' })
+  expect(first.picks[0].lines[0]).toMatchObject({ name: 'Lenrimmad fjordlax', quantity: 2 })
+  const second = answerWithRules('Lax, vi är 2 personer & kosta max 200kr / person', null, menu, null, wed)
+  expect(second.text).toContain('Ingen meny har lax för högst 200 kr'); expect(second.picks.map((p) => p.slug)).toEqual(['hav'])
+  expect(answerWithRules('Jag vill äta piccata', null, menu, null, wed).picks[0].lines[0].name).toBe('Vitello piccata')
+  expect(answerWithRules('Sugen på fondue', null, menu, null, wed).text).toContain('fondue')
 })
