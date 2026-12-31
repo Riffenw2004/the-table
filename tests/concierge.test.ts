@@ -162,3 +162,24 @@ describe('det bästa, enligt namngivna guider', () => {
   it('"spelar ingen roll" är inte sushirullar', () => { const m = { ...menu, dishes: [...menu.dishes, dish('billig', 'sushi', 'California roll', 150)], names: [{ name: 'California roll', category: 'sushi' as const }] }
     const a = answerWithRules('Bästa restaurangen i stan, pris spelar ingen roll', null, m, null, wed); expect(a.wishes.concepts).toEqual([]); expect(a.picks[0].slug).toBe('stjarna') })
 })
+
+describe('vardagligt språk', () => {
+  const places = cat.restaurants.map((r, i) => ({ ...r, district: ['Södermalm', 'Gamla stan', 'Vasastan'][i % 3] }))
+  const say = (m: string, before = null as any) => understand(m, before, places, wed)
+  it('förstår områden i folkmun', () => {
+    expect(say('nåt gott o billigt på söder ikväll')).toMatchObject({ district: 'Södermalm', concepts: [], cheap: true })
+    expect(say('vi är 8 pers och vill ha fin mat i gamla stan')).toMatchObject({ district: 'Gamla stan', concepts: [], party: 8, quality: true })
+    expect(say('pasta i vasan').district).toBe('Vasastan')
+  })
+  it('söker aldrig efter det gästen säger nej till', () => {
+    expect(say('fisk men inte sushi').concepts).not.toContain('sushi')
+    expect(say('fisk men inte sushi').without).toContain('sushi')
+    expect(say('inte pizza, nåt annat italienskt')).toMatchObject({ cuisines: ['italian'], concepts: [], without: ['pizza'] })
+    expect(say('jag vill ha pizza', say('inte pizza')).concepts).toContain('pizza')
+    expect(say('jag vill ha pizza', say('inte pizza')).without ?? []).not.toContain('pizza')
+  })
+  it('räknar gäng och trerättersmiddagar', () => {
+    expect(say('vi är ett gäng på 6 som vill käka tacos, budget 200 spänn var')).toMatchObject({ party: 6, per_person: 200 })
+    expect(say('två trerättersmiddagar för max 1000 kr')).toMatchObject({ party: 2, total: 1000, concepts: [] })
+  })
+})

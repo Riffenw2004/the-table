@@ -58,7 +58,7 @@ export const CONCEPTS: [RegExp, Concept][] = [
   [/rabiff|tartar/, c('tartare', 'Råbiff', /rabiff|tartar/, ['råbiff', 'tartar'])],
   [/skagen/, c('skagen', 'Toast Skagen', /skagen/, ['skagen'])],
   [/schnitzel|\bsnitsel/, c('schnitzel', 'Schnitzel', /schnitzel|snitsel/, ['schnitzel', 'snitsel'])],
-  [/risotto/, c('risotto', 'Risotto', /risott/, ['risott'])], [/\btaco/, c('tacos', 'Tacos', /\btacos?\b(?! ?(sas|krydd|kott|pizza|sallad))/, ['taco'])], [/ramen/, c('ramen', 'Ramen', /ramen/, ['ramen'])],
+  [/risotto/, c('risotto', 'Risotto', /risott/, ['risott'])], [/\btaco/, c('tacos', 'Tacos', /\btacos?\b(?! ?(sas|krydd|kott|pizza|sallad))/, ['taco'])], [/brunch/, c('brunch', 'Brunch', /brunch/, ['brunch'])], [/ramen/, c('ramen', 'Ramen', /ramen/, ['ramen'])],
   [/ostron|oyster/, c('oysters', 'Ostron', /ostron|oyster/, ['ostron', 'oyster'])], [/sallad|salad/, c('salad', 'Sallad', /sallad|salad|caesar/, ['sallad', 'salad', 'caesar'])],
   [/kyckling|chicken/, c('chicken', 'Kyckling', /kyckling|chicken|\bpollo|majskyckling/, ['kyckling', 'chicken', 'pollo'])], [/\blamm|\blamb/, c('lamb', 'Lamm', /lamm|\blamb/, ['lamm', 'lamb'])],
   [/lax|salmon/, c('salmon', 'Lax', /lax|salmon/, ['lax', 'salm'])],
@@ -87,17 +87,17 @@ const EVERYDAY = new Set(('vilka vilken vilket vilkas alternativ vegetariska veg
   + 'god goda gott godaste bra bast basta stor stora liten lilla hel hela halv kvall ikvall idag imorgon lunch middag brunch frukost person personer kosta kostar max under over runt vill ska att har finns nagon nagot nagra sugen hungrig ata mat ratt ratter stockholm stan city '
   + 'pers rodvin rott vitt vitvin bubbel champagne allergisk allergi fredag lordag sondag mandag tisdag onsdag torsdag treratters treratter tvaratters tvarratters treratters avsmakning trevlig mysig fancy hitta hittar vart veta behover nagonstans restaurangen tips forslag dagens veckans meny menyn restaurang restauranger krog stalle husets klassisk klassiska svensk svenska fransk franska italiensk italienska asiatisk hemlagad hemgjord varm kall farsk grillad stekt tre fyra fem sex sju atta barn barnen tallrik tallrikar var vara mina mamma pappa farsan morsan forratt efterratt '
   + 'huvudratt vegansk veganskt vegan veganer vegetarisk vegetariskt vegetarian vegetarianer vegetariskan drink vin enkel enkelt snabb snabbt lite mycket mer mest gillar alskar tycker kanske garna gott riktigt jattegod alla andra annan annat billig billigt billigare dyr dyrt lyxig nara har dar den det dem ett inte utan med och eller for fran till som man kan jag mig oss ni nu sen sedan '
-  + 'basta bast bra finaste fantastisk fantastiska fantastiskt hyllad hyllade prisbelont prisbelonta michelin unna spelar spela ingen roll pris priset kostnad kostnaden budget budgeten kosta kostar oavsett stan stockholm restaurangen restaurangerna ute inne helst valfri valfria extra style served with and the special plate menu our från').split(' '))
+  + 'basta bast bra finaste fantastisk fantastiska fantastiskt hyllad hyllade prisbelont prisbelonta michelin unna spelar spela ingen roll pris priset kostnad kostnaden budget budgeten kosta kostar oavsett stan stockholm restaurangen restaurangerna trerattersmiddag trerattersmiddagar tvarattersmiddag middagar saftig hungrig hungriga barnvanligt barnvanliga stalle latt typ kaka gang fyller fira firar halal kosher ute inne helst valfri valfria extra style served with and the special plate menu our från').split(' '))
 export const isEveryday = (word: string) => EVERYDAY.has(word)
 /** Ord ur frågan som kan vara namn på en rätt, som sökmönster för databasen (å, ä och ö matchar vad som helst). */
-export const wordPatterns = (text: string) => [...new Set(fold(text).split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !EVERYDAY.has(x)).map((x) => (x.length > 5 ? x.replace(/(arna|erna|orna|en|et|ar|er|or|n)$/, '') : x).replace(/[aoe]/g, '_')).filter((x) => x.replace(/_/g, '').length >= 2))].slice(0, 12)
+export const wordPatterns = (text: string) => [...new Set(fold(text).split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !/^\d+$/.test(x) && !EVERYDAY.has(x)).map((x) => (x.length > 5 ? x.replace(/(arna|erna|orna|en|et|ar|er|or|n)$/, '') : x).replace(/[aoe]/g, '_')).filter((x) => x.replace(/_/g, '').length >= 2))].slice(0, 12)
 /** Ord ur gästens mening som är namn på något i menyerna, t.ex. "piccata". Används när inget känt begrepp passar. */
 export function dishWords(text: string, dishes: Pick<CatalogDish, 'name' | 'category'>[]): string[] {
   const names = dishes.filter((d) => d.category !== 'drinks').flatMap((d) => fold(d.name).split(/[^a-z0-9]+/)).filter((x) => x.length > 3)
   const stem = (x: string) => (x.length > 5 ? x.replace(/(arna|erna|orna|en|et|ar|er|or|n)$/, '') : x)
   // Hela ord, eller slutet på en sammansättning: "piccata" hittar "kalvpiccata", men "pers" hittar aldrig "persika".
   const known = new Set(names.map(stem))
-  return [...new Set(fold(text).split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !EVERYDAY.has(x)).map(stem).filter((x) => x.length > 3 && known.has(x) || (x.length > 4 && names.some((n) => stem(n).endsWith(x)))))].slice(0, 2)
+  return [...new Set(fold(text).split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !/^\d+$/.test(x) && !EVERYDAY.has(x)).map(stem).filter((x) => x.length > 3 && known.has(x) || (x.length > 4 && names.some((n) => stem(n).endsWith(x)))))].slice(0, 2)
 }
 export function findConcepts(text: string): Concept[] {
   let left = fold(text); const out: Concept[] = []
