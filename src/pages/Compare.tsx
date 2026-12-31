@@ -10,7 +10,7 @@ export function Compare() {
   const [params, setParams] = useSearchParams(), q = params.get('q') ?? '', [text, setText] = useState(q), [sort, setSort] = useState<Sort>('match'), [here, setHere] = useState<{ lat: number; lng: number } | null>(null), [hint, setHint] = useState(''), [count, setCount] = useState(40)
   const { data, error, reload } = useLoad(async () => {
     const concept = conceptFor(q); if (!concept) return null
-    const rows = must(await db.rpc('search_dishes', { p_terms: concept.terms, p_limit: 1000 })) as unknown as CatalogDish[]
+    const rows = must(await db.rpc('search_dishes', { p_terms: concept.terms, p_limit: 600, p_categories: concept.categories ?? [] })) as unknown as CatalogDish[]
     return rows.map((d) => ({ d, score: matchScore(d, concept) })).filter((x) => x.score > 0)
   }, [q])
   const search = (s: string) => { setCount(40); setText(s); setParams(s.trim() ? { q: s.trim() } : {}) }

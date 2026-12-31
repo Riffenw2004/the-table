@@ -55,7 +55,7 @@ export const CONCEPTS: [RegExp, Concept][] = [
   [/rabiff|tartar/, c('tartare', 'Råbiff', /rabiff|tartar/, ['råbiff', 'tartar'])],
   [/skagen/, c('skagen', 'Toast Skagen', /skagen/, ['skagen'])],
   [/schnitzel|\bsnitsel/, c('schnitzel', 'Schnitzel', /schnitzel|snitsel/, ['schnitzel', 'snitsel'])],
-  [/risotto/, c('risotto', 'Risotto', /risott/, ['risott'])], [/\btaco/, c('tacos', 'Tacos', /\btaco/, ['taco'])], [/ramen/, c('ramen', 'Ramen', /ramen/, ['ramen'])],
+  [/risotto/, c('risotto', 'Risotto', /risott/, ['risott'])], [/\btaco/, c('tacos', 'Tacos', /\btacos?\b(?! ?(sas|krydd|kott|pizza|sallad))/, ['taco'])], [/ramen/, c('ramen', 'Ramen', /ramen/, ['ramen'])],
   [/ostron|oyster/, c('oysters', 'Ostron', /ostron|oyster/, ['ostron', 'oyster'])], [/sallad|salad/, c('salad', 'Sallad', /sallad|salad|caesar/, ['sallad', 'salad', 'caesar'])],
   [/kyckling|chicken/, c('chicken', 'Kyckling', /kyckling|chicken|\bpollo|majskyckling/, ['kyckling', 'chicken', 'pollo'])], [/\blamm|\blamb/, c('lamb', 'Lamm', /lamm|\blamb/, ['lamm', 'lamb'])],
   [/lax|salmon/, c('salmon', 'Lax', /lax|salmon/, ['lax', 'salm'])],
