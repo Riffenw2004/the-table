@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answerWithRules, type Catalog, NO_WISHES, understand } from '../supabase/functions/_shared/concierge.ts'
+import { isVegan } from '../supabase/functions/_shared/catalog.ts'
 import type { CatalogDish, Restaurant } from '../supabase/functions/_shared/catalog.ts'
 
 // Påhittad testdata. Finns bara här och laddas aldrig in i databasen.
@@ -113,5 +114,10 @@ describe('många menyer', () => {
   it('lösa sushibitar föreslås inte som måltid', () => expect(q('Var finns sushi?').picks[0].lines.map((l) => l.name)).toEqual(['Mellan sushi 11 bitar']))
   it('lax är aldrig vegetariskt', () => expect(q('Vilka restauranger har bra vegetariska alternativ?').picks.map((p) => p.slug)).toEqual(['s2']))
   it('tar hänsyn till vad rätten ska vara med', () => expect(q('pizza med lufttorkad skinka').picks[0].lines[0].name).toBe('Parma'))
+  it('cocktails ger drycker, inte middag', () => expect(ask('var finns bra cocktails').picks.map((p) => p.lines.map((l) => l.name))).toEqual([['Negroni']]))
+  it('stämning efter "med" är inte ett tillbehör', () => expect(u('restaurang med lite liv, vi gillar pasta').with ?? []).toEqual([]))
+  it('samma kedja visas en gång', () => { const m = { restaurants: [place('s1'), { ...place('s2'), name: 'Krog s1' }], dishes: [dish('s1', 'pizza', 'Vesuvio', 120), dish('s2', 'pizza', 'Vesuvio', 120)] }; expect(answerWithRules('var finns pizza?', null, m, null, wed).picks).toHaveLength(1) })
+  it('ankkött är aldrig veganskt', () => expect(isVegan({ name: 'Rostat ankkött', vegan: true, category: 'vegan' })).toBe(false))
+  it('säger ifrån om allergener', () => expect(q('glutenfritt?').text).toContain('inte gissa'))
   it('säger var en rätt saknas även när bara ett urval är läst', () => expect(answerWithRules('sugen på ramen', null, { ...menu, dishes: [], names: [], menued: new Set(['s1', 's2']) }, null, wed).text).toContain('Ingen av de 2 menyer'))
 })

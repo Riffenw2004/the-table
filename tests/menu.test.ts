@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkAgainstSource, htmlToText, jsonLdMenu, parseMenuText, readPrice, robotsAllows } from '../supabase/functions/_shared/menu.ts'
+import { checkAgainstSource, embeddedMenu, htmlToText, jsonLdMenu, parseMenuText, readPrice, robotsAllows } from '../supabase/functions/_shared/menu.ts'
 import { formatDay, isOpen, parseHours, servesDinner } from '../supabase/functions/_shared/hours.ts'
 
 const MENU = `À LA CARTE
@@ -132,4 +132,11 @@ it('en blandad rubrik gör inte fisken vegetarisk', () => {
 it('läser menyer där beskrivningen och priset står under namnet', () => {
   const text = ['Mix Grill', 'Adana Special', 'Lammfärsspett, stark paprika 199 kr', 'Urfaspett', 'Marinerade lammfiléer med olika kryddor, bulgur 199 kr', 'Çöp Şiş', '5 st små grillspett, hackat lammkött, sallad 269 kr', 'Lahmacun & Pide', 'Lahmacun', 'Tunt bröd, köttfärs, persilja 99 kr', 'Pide Döner', 'Dönerkebab, grönsaker, ost 184 kr', 'Pide Sucuk', 'Ost, fårost och kryddad turkisk sucuk 174 kr'].join('\n')
   expect(parseMenuText(text).map((d) => [d.name, d.price])).toEqual([['Adana Special', 199], ['Urfaspett', 199], ['Çöp Şiş', 269], ['Lahmacun', 99], ['Pide Döner', 184], ['Pide Sucuk', 174]])
+})
+
+describe('inbäddad meny', () => {
+  const items = Array.from({ length: 8 }, (_, i) => ({ id: i, name: `Pizza ${i}`, description: 'tomat', price: 12000 + i * 100, options: [{ name: 'Extra ost', price: 1500 }] }))
+  const page = (o: unknown) => `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { categories: [{ name: 'Pizza', products: o }] } })}</script>`
+  it('läser namn, pris i öre och rubrik, inte tillval', () => { const d = embeddedMenu(page(items)); expect(d).toHaveLength(8); expect(d[1]).toMatchObject({ name: 'Pizza 1', price: 121, category: 'pizza', section: 'Pizza' }) })
+  it('andra valutor används aldrig', () => expect(embeddedMenu(page(items.map((x) => ({ ...x, currency: 'EUR' }))))).toEqual([]))
 })

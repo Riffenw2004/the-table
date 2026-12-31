@@ -3,7 +3,7 @@
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { extractText, getDocumentProxy } from 'unpdf'
 import { z } from 'zod'
-import { CATEGORY_KEYS, checkAgainstSource, decodeEntities, type DraftDish, htmlToText, jsonLdMenu, parseMenuText, robotsAllows } from '../_shared/menu.ts'
+import { CATEGORY_KEYS, checkAgainstSource, decodeEntities, type DraftDish, embeddedMenu, htmlToText, jsonLdMenu, parseMenuText, robotsAllows } from '../_shared/menu.ts'
 import { aiProblem, allowed, claude, FALLBACK, MODEL, Problem, serve, userDb } from '../_shared/server.ts'
 
 const AGENT = 'TheTableBot/1.0 (menu import requested by an administrator)'
@@ -45,15 +45,20 @@ const isPdf = (b: Uint8Array) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44
 async function pdfText(bytes: Uint8Array): Promise<string> {
   try { return (await extractText(await getDocumentProxy(bytes.slice()), { mergePages: false })).text.join('\n') } catch (e) { console.error(e); throw new Problem(422, 'pdf_unreadable') }
 }
+/** Tjänster som inte tillåter automatisk läsning eller inte är restaurangens egna sidor. */
+const NOT_OURS = /(^|\.)(foodora|wolt|ubereats|facebook|instagram|google|goo|tripadvisor|thefork|bokabord|tiktok|linkedin|youtube|apple|webflow)\./
 /** Länkar som ser ut att gå till en meny, bäst först. */
 function menuLinks(html: string, base: URL, kind: 'food' | 'drinks' = 'food'): { url: string; label: string }[] {
   const found = new Map<string, { url: string; label: string; score: number }>()
-  for (const m of html.matchAll(/<a\b[^>]*?href\s*=\s*["']([^"'#]+)[^>]*>([\s\S]*?)<\/a>/gi)) {
+  const frames = [...html.matchAll(/<iframe\b[^>]*?src\s*=\s*["']([^"'#]+)[^>]*>/gi)].map((m) => [m[0], m[1], 'meny (inbäddad)'])
+  for (const m of [...html.matchAll(/<a\b[^>]*?href\s*=\s*["']([^"'#]+)[^>]*>([\s\S]*?)<\/a>/gi), ...(kind === 'food' ? frames : [])]) {
     let u: URL; try { u = publicUrl(decodeEntities(m[1]), base.href) } catch { continue }
     const label = htmlToText(m[2]).replace(/\s+/g, ' ').slice(0, 80), text = `${label} ${decodeURIComponent(u.pathname.replace(/%(?![\da-f]{2})/gi, ''))}`.toLowerCase()
     const pdf = /\.pdf$/i.test(u.pathname)
-    if (!pdf && u.hostname.replace(/^www\./, '') !== base.hostname.replace(/^www\./, '')) continue
-    const score = kind === 'drinks' ? (/dryck|\bvin(er|lista|meny)?\b|wine|drink|\bol(lista|meny)?\b|öl(lista|meny)?|beer|cocktail|whisk|\bbar(meny|menu|lista)?\b/.test(text) ? 3 + (/meny|menu|list|pdf/.test(text) ? 1 : 0) + (pdf ? 1 : 0) - (/provning|tasting|event|paket|jobb/.test(text) ? 3 : 0) : 0) : (/meny|menu|carte/.test(text) ? 3 : 0) + (/carte|kväll|middag|dinner|\bmat\b|food/.test(text) ? 2 : 0) + (pdf ? 1 : 0) - (/lunch|jul|grupp|group|catering|barn|dryck|vin|wine|drink|allerg/.test(text) ? 2 : 0)
+    const site = (h: string) => h.split('.').slice(-2).join('.'), away = site(u.hostname) !== site(base.hostname)
+    if (away && (NOT_OURS.test(u.hostname) || (!pdf && !/meny|menu|best[äa]ll|order|hämta|takeaway|take away/.test(`${text} ${u.hostname}`)))) continue
+    const order = kind === 'food' && /best[äa]ll|order|takeaway|take away|avhämtning/.test(`${text} ${away ? u.hostname : ''}`) ? 2 : 0
+    const score = order + (kind === 'drinks' ? (/dryck|\bvin(er|lista|meny)?\b|wine|drink|\bol(lista|meny)?\b|öl(lista|meny)?|beer|cocktail|whisk|\bbar(meny|menu|lista)?\b/.test(text) ? 3 + (/meny|menu|list|pdf/.test(text) ? 1 : 0) + (pdf ? 1 : 0) - (/provning|tasting|event|paket|jobb/.test(text) ? 3 : 0) : 0) : (/meny|menu|carte/.test(text) ? 3 : 0) + (/carte|kväll|middag|dinner|\bmat\b|food/.test(text) ? 2 : 0) + (pdf ? 1 : 0) - (/lunch|jul|grupp|group|catering|barn|dryck|vin|wine|drink|allerg/.test(text) ? 2 : 0))
     if (score > 0 && u.href !== base.href && score > (found.get(u.href)?.score ?? 0)) found.set(u.href, { url: u.href, label: label || u.pathname, score })
   }
   return [...found.values()].sort((a, b) => b.score - a.score).slice(0, 8).map(({ url, label }) => ({ url, label }))
@@ -102,7 +107,7 @@ serve(async (raw, req) => {
 
   try {
     const client = claude(120_000), warnings: string[] = []
-    let source: Source, structured: DraftDish[] = [], links: { url: string; label: string }[] = [], drinkLinks: typeof links = []
+    let page_html = '', source: Source, structured: DraftDish[] = [], links: { url: string; label: string }[] = [], drinkLinks: typeof links = []
     if (body.action === 'url') {
       const page = await politeGet(new URL(sourceUrl!)); sourceUrl = page.url.href
       if (isPdf(page.bytes)) source = { pdf: page.bytes, text: await pdfText(page.bytes) }
@@ -110,7 +115,7 @@ serve(async (raw, req) => {
       else {
         const charset = page.type.match(/charset=["']?([\w-]+)/i)?.[1] ?? new TextDecoder('latin1').decode(page.bytes.subarray(0, 4000)).match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1] ?? 'utf-8'
         const html = new TextDecoder(/^(utf-?8|iso-8859-1|windows-1252|latin1)$/i.test(charset) ? charset : 'utf-8').decode(page.bytes)
-        source = { text: htmlToText(html.includes('\uFFFD') && /utf-?8/i.test(charset) && (html.match(/\uFFFD/g)!.length > 5) ? new TextDecoder('windows-1252').decode(page.bytes) : html) }; structured = jsonLdMenu(html); links = menuLinks(html, page.url); drinkLinks = menuLinks(html, page.url, 'drinks')
+        source = { text: htmlToText(html.includes('\uFFFD') && /utf-?8/i.test(charset) && (html.match(/\uFFFD/g)!.length > 5) ? new TextDecoder('windows-1252').decode(page.bytes) : html) }; structured = jsonLdMenu(html); if (!structured.length) structured = embeddedMenu(html); page_html = html; links = menuLinks(html, page.url); drinkLinks = menuLinks(html, page.url, 'drinks')
       }
     } else if (body.action === 'text') source = { text: body.text }
     else {
@@ -137,12 +142,16 @@ serve(async (raw, req) => {
       if ('pdf' in source && text.length < 20) throw new Problem(422, 'pdf_has_no_text')
       dishes = parseMenuText(text); extractor = 'rules'
     }
-    if (!dishes.length) throw new Problem(422, 'no_menu_found', { links, drink_links: drinkLinks })
+    if (dishes.length < 8 && page_html && extractor === 'rules' && !structured.length) {
+      const whole = htmlToText(page_html, true), more = parseMenuText(whole)
+      if (more.length > dishes.length + 5) { dishes = more; source = { text: whole } }
+    }
+    if (!dishes.length) throw new Problem(422, 'no_menu_found', { links, drink_links: drinkLinks, text_length: text?.length ?? 0, hosts: [...new Set([...page_html.matchAll(/https?:\\?\/\\?\/([\w.-]+)/g)].map((m) => m[1]))].slice(0, 40) })
     // Namn och priser kontrolleras mot källtexten. Bilder och inskannade PDF:er har ingen, då flaggas alla rader.
-    dishes = checkAgainstSource(dishes.slice(0, 600), structured.length || !text ? (structured.length ? JSON.stringify(structured) : null) : text)
+    dishes = checkAgainstSource(dishes.slice(0, 600), structured.length ? JSON.stringify(structured) : 'text' in source && text ? source.text : null)
     const missing = dishes.filter((d) => d.price === null).length
     if (missing) warnings.push(`${missing} av ${dishes.length} rader saknar pris i källan.`)
-    const { error: failed } = await db.from('menu_imports').update({ status: 'review', items: dishes, raw_text: text?.slice(0, 200_000) ?? null, extractor, warnings, source_url: sourceUrl }).eq('id', row.id)
+    const { error: failed } = await db.from('menu_imports').update({ status: 'review', items: dishes, raw_text: (structured.length ? `[Strukturerad data från sidan]\n${JSON.stringify(structured)}` : 'text' in source ? source.text : null)?.slice(0, 200_000) ?? null, extractor, warnings, source_url: sourceUrl }).eq('id', row.id)
     if (failed) throw failed
     return { import_id: row.id, dishes: dishes.length, links, drink_links: drinkLinks }
   } catch (e) {

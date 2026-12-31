@@ -336,8 +336,9 @@ export const decodeEntities = (s: string) => s.replace(/&(#x[\da-f]+|#\d+|\w+);/
   const code = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1))
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
 })
-export function htmlToText(html: string): string {
-  return decodeEntities(html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript|svg|template|nav|footer|form)\b[\s\S]*?<\/\1>/gi, '\n')
+/** whole: ta även med formulär, sidhuvud och sidfot. Beställningssidor lägger ofta hela menyn i ett formulär. */
+export function htmlToText(html: string, whole = false): string {
+  return decodeEntities(html.replace(/<!--[\s\S]*?-->/g, '').replace(whole ? /<(script|style|svg)\b[\s\S]*?<\/\1>/gi : /<(script|style|noscript|svg|template|nav|footer|form)\b[\s\S]*?<\/\1>/gi, '\n')
     .replace(/[\r\n]+/g, ' ').replace(new RegExp(`</?(?:${BLOCK})\\b[^>]*>`, 'gi'), '\n').replace(/<[^>]+>/g, ''))
     .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
 }
@@ -369,6 +370,50 @@ export function jsonLdMenu(html: string): DraftDish[] {
     try { walk(JSON.parse(m[1]), null) } catch { /* trasig JSON-LD ignoreras */ }
   }
   return out
+}
+
+/** Menyer som sidan bär med sig som JSON och ritar upp i webbläsaren. Bara objekt som själva har både namn och pris läses. */
+export function embeddedMenu(html: string): DraftDish[] {
+  const out: DraftDish[] = [], seen = new Set<string>(), NAME = ['name', 'title', 'productName', 'itemName'], PRICE = ['price', 'unitPrice', 'basePrice', 'formattedPrice', 'priceText', 'amount']
+  let foreign = false
+  const str = (v: any): string | null => (typeof v === 'string' && v.trim() ? v : v && typeof v === 'object' ? str(v.sv ?? v['sv-SE'] ?? v.sv_SE ?? v.text ?? null) : null)
+  const clean = (v: any) => { const s = str(v); return s ? decodeEntities(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() : null }
+  const amount = (v: any): number | null => {
+    if (typeof v === 'number') return v > 0 ? v : null
+    if (typeof v === 'string') { if (/[€$£]|eur|usd/i.test(v)) foreign = true; const m = v.replace(/\s/g, '').match(/^(?:SEK|kr)?(\d{1,5})(?:[.,](\d{1,2}))?(?:kr|SEK|:-|:–)?$/i); return m ? Number(`${m[1]}.${m[2] ?? 0}`) || null : null }
+    if (v && typeof v === 'object' && !Array.isArray(v)) { const cur = v.currency ?? v.currencyCode; if (typeof cur === 'string' && cur !== 'SEK') foreign = true; return amount(v.amount ?? v.value ?? v.price ?? null) }
+    return null
+  }
+  const walk = (node: any, section: string | null, depth: number) => {
+    if (!node || typeof node !== 'object' || depth > 40 || out.length > 800) return
+    if (Array.isArray(node)) return node.forEach((n) => walk(n, section, depth + 1))
+    const name = clean(NAME.map((k) => node[k]).find((v) => str(v))), price = PRICE.map((k) => amount(node[k])).find((p) => p !== null) ?? null
+    if (typeof node.currency === 'string' && /^[A-Z]{3}$/.test(node.currency) && node.currency !== 'SEK') foreign = true
+    if (name && price !== null && name.length > 1 && name.length < 120) {
+      const key = `${name}|${price}|${section}`
+      if (!seen.has(key)) {
+        seen.add(key); const description = clean(node.description ?? node.desc ?? node.ingredients ?? null), diet = dietOf(`${name} ${description ?? ''}`)
+        out.push({ category: categorize(name, section, section ? headingCategory(section) : null), section, name, description: description?.slice(0, 500) ?? null, price, price_note: null, ingredients: [], allergens: null, ...diet, portion: null, portion_grams: null, issues: [] })
+      }
+      return // tillval och storlekar under rätten är inte egna rätter
+    }
+    const here = name && name.length < 60 && Object.values(node).some(Array.isArray) ? name : section
+    for (const v of Object.values(node)) walk(v, here, depth + 1)
+  }
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (/ld\+json/i.test(m[1]) || m[2].length < 200) continue
+    let body = m[2].trim()
+    // Next.js strömmar data som strängar: self.__next_f.push([1,"..."])
+    const flight = body.match(/^self\.__next_f\.push\(\[\d+,("[\s\S]*")\]\)$/)
+    if (flight) { try { body = JSON.parse(flight[1]) } catch { continue } const at = body.search(/[[{]/); body = at < 0 ? '' : body.slice(at) }
+    else body = body.replace(/^(?:var |let |const )?[\w.$[\]"']+\s*=\s*/, '').replace(/;\s*$/, '')
+    if (/^[[{]/.test(body)) { try { walk(JSON.parse(body), null, 0) } catch { /* inte ren JSON */ } }
+  }
+  if (foreign) return []
+  // Vissa system anger öre.
+  const prices = out.map((d) => d.price!).sort((a, b) => a - b), mid = prices[prices.length >> 1] ?? 0
+  if (mid >= 2000 && prices.every((p) => p % 100 === 0)) for (const d of out) d.price = d.price! / 100
+  return out.length >= 6 ? out : []
 }
 
 /** Regler för User-agent: * (och vår egen agent) i robots.txt. Längsta matchande regel vinner. */

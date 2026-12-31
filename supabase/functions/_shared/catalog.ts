@@ -125,7 +125,7 @@ export function matchScore(dish: Pick<CatalogDish, 'name' | 'description' | 'cat
   if (concept.categories?.includes(dish.category) || concept.weak?.test(name)) return 2
   return dish.description && concept.strong.test(fold(dish.description)) ? 1 : 0
 }
-const HAS_MEAT = /kyckling(?!fri)|chicken|\blax\b|laxfile|\brakor|scampi|tonfisk|\bbiff\b|oxfile|\blamm|flaskfile|bacon|skinka|salami|kebab(?!krydd)/, VEGGIE = /veg|tofu|oumph|soja|quorn|halloumi|falafel|seitan/
+const HAS_MEAT = /kyckling(?!fri)|chicken|\blax\b|laxfile|\brakor|scampi|tonfisk|\bbiff\b|oxfile|\blamm|flaskfile|bacon|skinka|salami|kebab(?!krydd)|\bank(a|kott|brost)?\b|flask|\bnot(kott|fars)|\bkott(?!fri)|kalv|entrecote|ryggbiff|chorizo|\brak(a|or)?\b|hummer|\bbeef\b|\bpork\b|\bduck\b|\blamb\b|prawn|shrimp|salmon|\btuna\b/, VEGGIE = /veg|vaxt|plant|beyond|impossible|tofu|oumph|soja|quorn|halloumi|falafel|seitan/
 /** Menyns märkning gäller, men aldrig när rätten själv heter något med kött eller fisk. */
 const plainMeat = (d: { name?: string }) => !!d.name && HAS_MEAT.test(fold(d.name)) && !VEGGIE.test(fold(d.name))
 export const isVegetarian = (d: Pick<CatalogDish, 'vegetarian' | 'vegan' | 'category'> & { name?: string }) => !plainMeat(d) && (d.vegetarian === true || d.vegan === true || d.category === 'vegetarian' || d.category === 'vegan')

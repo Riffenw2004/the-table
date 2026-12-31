@@ -6,6 +6,7 @@ import { ATMOSPHERES, type CatalogDish, type Concept, CONCEPTS, CUISINES, concep
 
 export type Course = 'starter' | 'main' | 'dessert' | 'drink'
 export type Intent = 'dinner' | 'dish' | 'compare' | 'value'
+export type DrinkKind = 'cocktail' | 'wine' | 'beer'
 export interface Wishes {
   intent: Intent; party: number | null; per_person: number | null; total: number | null; max_dish: number | null
   cuisines: string[]; concepts: string[]; vegetarians: number; vegans: number; atmosphere: string[]; district: string | null
@@ -13,6 +14,8 @@ export interface Wishes {
   near?: 'city' | null
   /** Det rätten ska vara "med", t.ex. lufttorkad skinka på pizzan. */
   with?: string[]
+  /** Frågan gäller bara dryck, inte en middag. */
+  drinks?: DrinkKind | null
   last: { ids: string[]; cheapest: number | null }
 }
 export const NO_WISHES: Wishes = { intent: 'dinner', party: null, per_person: null, total: null, max_dish: null, cuisines: [], concepts: [], vegetarians: 0, vegans: 0,
@@ -62,7 +65,9 @@ export function understand(message: string, before: Wishes | null, restaurants: 
   if (cuisines.length) w.cuisines = cuisines.filter((x) => !concepts.includes(x))
   if (!concepts.length && !cuisines.length) concepts = dishWords(message.replace(new RegExp(restaurants.filter((r) => withMenu.has(r.id)).map((r) => r.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '$^', 'gi'), ' '), dishes)
   if (concepts.length) w.concepts = /\b(ocksa|aven|och sa|dessutom)\b/.test(t) && before ? [...new Set([...w.concepts, ...concepts])] : concepts
-  const wanted = concepts.length ? fold(message).match(/\bmed ([^.,!?]{3,60})/)?.[1].split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !isEveryday(x) && !/^(vanner|kompis\w*|familj\w*|barn\w*|\d+)$/.test(x) && !concepts.some((k) => k.includes(x))) : undefined
+  // "pizza med lufttorkad skinka", men inte "en restaurang med liv och rörelse".
+  const joined = fold(message).match(/([a-z]+) med ([^.,!?]{3,60})/)
+  const wanted = joined && concepts.length && findConcepts(joined[1]).length ? joined[2].split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !isEveryday(x) && !/^(vanner|kompis\w*|familj\w*|barn\w*|\d+)$/.test(x) && !concepts.some((k) => k.includes(x))) : undefined
   if (concepts.length) w.with = wanted?.slice(0, 3)
   const vibe = Object.entries(ATMOSPHERES).filter(([, [, re]]) => re.test(t)).map(([k]) => k)
   if (vibe.length) w.atmosphere = vibe
@@ -81,8 +86,10 @@ export function understand(message: string, before: Wishes | null, restaurants: 
   if (/forratt|starter/.test(t)) courses.add('starter')
   if (/efterratt|dessert|\bnagot sott/.test(t)) courses.add('dessert')
   if (/\bdrink|cocktail|\bvin\b|\bol\b(?! ?karta)/.test(t)) courses.add('drink')
+  delete w.drinks
+  if (courses.size === 1 && courses.has('drink') && !concepts.length && !party && !/\b(ata|mat|matratt|middag|lunch|kott|ratt|ratter)\b/.test(t)) { w.drinks = /\bvin/.test(t) ? 'wine' : /\bol\b/.test(t) ? 'beer' : 'cocktail'; w.courses = []; courses.clear() }
   if (courses.size) { courses.add('main'); w.courses = [...courses] }
-  w.allergies = [...new Set([...w.allergies, ...(/allerg|intoleran|fri\b|tal inte/.test(t) ? ['gluten', 'laktos', 'nöt', 'ägg', 'skaldjur', 'fisk', 'soja', 'sesam', 'mjölk'].filter((a) => new RegExp(`${fold(a)}\\w*[ -]?(allerg|intoleran|fri)|(allerg|intoleran|tal inte)\\w*[^.]*${fold(a)}`).test(t)) : [])])]
+  w.allergies = [...new Set([...w.allergies, ...(/allerg|intoleran|fri(tt|a)?\b|tal inte/.test(t) ? ['gluten', 'laktos', 'nöt', 'ägg', 'skaldjur', 'fisk', 'soja', 'sesam', 'mjölk'].filter((a) => new RegExp(`${fold(a)}\\w*[ -]?(allerg|intoleran|fri(tt|a)?\\b)|(allerg|intoleran|tal inte)\\w*[^.]*${fold(a)}`).test(t)) : [])])]
 
   // Krogar som heter "Kött", "Lördag" eller "Vegan" får inte kapa vanliga ord: ett ensamt namn räknas bara om det skrivs med stor bokstav inne i meningen.
   const deliberate = (name: string) => /\s/.test(name.trim()) || new RegExp(`[^\\s.!?]\\s+${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(message) || fold(message).replace(/[?.!]/g, '').trim() === fold(name)
@@ -94,6 +101,7 @@ export function understand(message: string, before: Wishes | null, restaurants: 
 
   if (/\bjamfor|skillnad|\bvs\b/.test(t)) w.intent = 'compare'
   else if (/mest mat|for pengarna|prisvar|valuta|billigast/.test(t)) w.intent = 'value'
+  else if (w.drinks) w.intent = 'dish'
   else if (/\b(middag|satt ihop|komponera|vi ar|vi vill|personer|boka)\b/.test(t) || party || courses.size) w.intent = 'dinner'
   else if (concepts.length || w.vegetarians || w.vegans) { if (!before || before.intent !== 'dinner' || /\b(vilken|vilka|var|bast)\b/.test(t)) w.intent = 'dish' }
 
@@ -182,13 +190,18 @@ export function caveatsFor(r: Restaurant, menu: CatalogDish[], w: Wishes): strin
   return out
 }
 
+const DRINKS: Record<DrinkKind, [string, RegExp]> = {
+  cocktail: ['cocktails', /cocktail|\bdrink(s|ar)?\b|aperiti|spritz|negroni|martini|margarita|mojito|\bsour\b|old fashioned|gin.{0,5}tonic/],
+  wine: ['vin', /\bvin(er)?\b|\bwine|rott|vitt|rose|mousserande|champagne|cava|prosecco|riesling|chardonnay|pinot|chianti|rioja/],
+  beer: ['öl', /\b(fat|flask)?ol\b|\bbeer|lager|\bipa\b|\bale\b|pilsner|stout|\bapa\b/],
+}
 const small = (d: CatalogDish) => !forDinner(d) || (d.price ?? 99) < 60
 const withBonus = (d: CatalogDish, w: Wishes) => { if (!w.with?.length) return 0; const text = fold(`${d.name} ${d.description ?? ''}`); return (w.with.filter((x) => text.includes(x)).length / w.with.length) * 2 }
 
 export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: number } | null, limit = 3): Pick[] {
   const here: { lat: number; lng: number; from?: string } | null = at ?? (w.near === 'city' ? CITY : null)
   const menus = byRestaurant(catalog.dishes), concepts = conceptsByKey(w.concepts), party = Math.max(1, w.party ?? 1, w.vegetarians + w.vegans)
-  const results: { pick: Pick; score: number }[] = []
+  const results: { pick: Pick; score: number }[] = [], exact = new Set<string>()
   for (const r of catalog.restaurants) {
     const menu = menus.get(r.id)
     if (!menu || w.exclude.includes(r.id) || (w.restaurants.length && !w.restaurants.includes(r.id))) continue
@@ -208,6 +221,13 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
     const veg = menu.filter((d) => isMain(d) && isVegetarian(d))
     const base = { restaurant_id: r.id, slug: r.slug, name: r.name, caveats: caveatsFor(r, menu, w), party, ...freshness(menu) }
 
+    if (w.drinks) {
+      const [what, re] = DRINKS[w.drinks], floor = w.drinks === 'cocktail' ? 80 : 30
+      const list = menu.filter((d) => d.category === 'drinks' && forDinner(d) && priced(d) && d.price >= floor && d.price <= (w.max_dish ?? perPersonLimit(w) ?? 250) && re.test(fold(`${d.section ?? ''} ${d.name}`)) && !/alkoholfri|mocktail|\blask\b|\bflaska\b/.test(fold(`${d.section ?? ''} ${d.name}`))).sort((a, b) => a.price! - b.price!)
+      if (!list.length) continue
+      results.push({ score: score + Math.min(list.length, 12) * 0.5, pick: { ...base, kind: 'options', reasons: [...reasons, `${list.length} ${what} i menyn`], lines: list.slice(0, 4).map((d) => line(d, 1, null)), total: null, per_person: null } })
+      continue
+    }
     if (w.intent === 'dish' || w.intent === 'value') {
       const vegOnly = w.vegans > 0 ? isVegan : w.vegetarians > 0 ? isVegetarian : null
       const hits = menu.filter((d) => w.intent !== 'value' || (forDinner(d) && (d.price ?? 0) >= 70)).filter((d) => isMain(d) || concepts.length).map((d) => ({ d, s: concepts.length ? Math.max(...concepts.map((x) => matchScore(d, x))) : 2 }))
@@ -216,6 +236,9 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
         // Lunchpriser, barnportioner, lösa bitar och tillbehör kommer sist, även när de är billigast.
         .sort((a, b) => Number(small(a.d)) - Number(small(b.d)) || b.s - a.s || (a.d.price ?? 1e9) - (b.d.price ?? 1e9))
       if (!hits.length) continue
+      const full = w.with?.length ? hits.filter((h) => withBonus(h.d, w) === 2) : []
+      if (full.length) { hits.splice(0, hits.length, ...full); exact.add(r.id) }
+      if (!concepts.length) { const mains = hits.filter((h) => isMain(h.d) && !/starter|forratt|tapas|snacks/.test(fold(h.d.section ?? '')) && (h.d.price ?? 0) >= 90); if (mains.length) hits.splice(0, hits.length, ...mains) }
       if (!small(hits[0].d)) { const meals = hits.filter((h) => !((h.d.price ?? 99) < 60)); if (meals.length) hits.splice(0, hits.length, ...meals) }
       const prices = hits.map((h) => h.d.price).filter((p): p is number => p !== null), mid = median(prices)
       if (w.intent === 'value') {
@@ -226,7 +249,7 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
         if (byWeight.length) reasons.push(`Portionsvikt anges för ${byWeight.length} av ${hits.length} rätter`)
       } else {
         score += hits[0].s * 3 + Math.min(hits.length, 5) * 0.5
-        const what = concepts[0]?.label.toLowerCase() ?? (w.vegans ? 'veganska rätter' : 'vegetariska rätter')
+        const what = concepts[0]?.label.toLowerCase().concat(exact.has(r.id) ? ` med ${w.with!.join(' ')}` : '') ?? (w.vegans ? 'veganska rätter' : 'vegetariska rätter')
         reasons.push(`${hits.length} ${hits.length === 1 ? 'träff' : 'träffar'} på ${what}${w.max_dish ? ` till högst ${kr(w.max_dish)}` : ''}`)
       }
       results.push({ score, pick: { ...base, kind: 'options', reasons, lines: hits.slice(0, 4).map((h) => line(h.d, 1, [isVegan(h.d) ? 'vegansk' : isVegetarian(h.d) ? 'vegetarisk' : null, isLunch(h.d) ? 'endast lunch' : null].filter(Boolean).join(', ') || null)), total: null, per_person: null } })
@@ -242,7 +265,12 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
     if (w.vegetarians || w.vegans) { reasons.push(`${veg.length} ${veg.length === 1 ? 'huvudrätt märkt som vegetarisk' : 'huvudrätter märkta som vegetariska'}`); score += Math.min(veg.length, 4) * 0.4 }
     results.push({ score, pick: { ...base, kind: 'dinner', reasons, lines: dinner.lines, total: dinner.total, per_person: dinner.total / party } })
   }
-  return results.sort((a, b) => b.score - a.score || a.pick.name.localeCompare(b.pick.name)).slice(0, limit).map((x) => x.pick)
+  // Samma kedja eller samma meny visas en gång, och den som har precis det gästen beskrev går först.
+  const seen = new Set<string>()
+  return results.sort((a, b) => Number(exact.has(b.pick.restaurant_id)) - Number(exact.has(a.pick.restaurant_id)) || b.score - a.score || a.pick.name.localeCompare(b.pick.name)).filter(({ pick }) => {
+    const keys = [fold(pick.name), pick.lines.map((l) => `${fold(l.name)}${l.price}`).sort().join('|')], repeat = !w.restaurants.length && keys.some((k) => seen.has(k))
+    keys.forEach((k) => seen.add(k)); return !repeat
+  }).slice(0, limit).map((x) => x.pick)
 }
 
 export function compareMenus(catalog: Catalog, ids: string[]): CompareRow[] {
@@ -261,6 +289,7 @@ export function describe(w: Wishes): string {
   if (w.party) parts.push(`${w.party} ${w.party === 1 ? 'person' : 'personer'}`)
   if (w.cuisines.some((x) => !w.concepts.includes(x))) parts.push(w.cuisines.filter((x) => !w.concepts.includes(x)).map((x) => cuisineLabel(x).toLowerCase()).join(' eller '))
   if (w.concepts.length) parts.push(conceptsByKey(w.concepts).map((x) => x.label.toLowerCase()).join(' och ') + (w.with?.length ? ` med ${w.with.join(' ')}` : ''))
+  if (w.drinks) parts.push(DRINKS[w.drinks][0])
   if (w.intent !== 'dinner' && (w.vegetarians || w.vegans)) parts.push(w.vegans ? 'veganskt' : 'vegetariskt')
   else if (w.vegetarians) parts.push(`${w.vegetarians} vegetarian${w.vegetarians > 1 ? 'er' : ''}`)
   if (w.vegans && w.intent === 'dinner') parts.push(`${w.vegans} vegan${w.vegans > 1 ? 'er' : ''}`)
@@ -284,13 +313,13 @@ export function searchFor(w: Wishes, here?: { lat: number; lng: number } | null)
   return {
     // Egna sökord är sparade utan å, ä och ö: låt de bokstäverna matcha vad som helst.
     p_terms: concepts.flatMap((x) => (known.has(x.key) ? x.terms : [x.key.replace(/[aoe]/g, '_')])), p_categories: [...new Set(concepts.flatMap((x) => x.categories ?? []))],
-    p_with: (w.with ?? []).map((x) => x.replace(/[aoe]/g, '_')), p_bar: w.atmosphere.includes('bar') || w.courses.includes('drink'),
+    p_with: (w.with ?? []).map((x) => x.replace(/[aoe]/g, '_')), p_bar: !!w.drinks || w.atmosphere.includes('bar') || w.courses.includes('drink'),
     p_cuisines: w.cuisines, p_exclude: w.exclude, p_district: w.district, p_vegetarian: w.vegetarians > 0, p_vegan: w.vegans > 0,
     p_max: w.max_dish ?? perPersonLimit(w), p_value: w.intent === 'value', p_lat: at?.lat ?? null, p_lng: at?.lng ?? null,
   }
 }
 /** Så många drycker per restaurang som svaret behöver. */
-export const drinksFor = (w: Wishes) => (w.intent === 'compare' ? 0 : w.courses.includes('drink') || w.atmosphere.includes('bar') ? 25 : 0)
+export const drinksFor = (w: Wishes) => (w.drinks ? 60 : w.intent === 'compare' ? 0 : w.courses.includes('drink') || w.atmosphere.includes('bar') ? 25 : 0)
 
 /** Svarar helt utifrån databasen, utan språkmodell. */
 /** Ordet efter "sugen på", "vill ha" eller "vill äta", om det inte är ett vardagsord som "mat" eller "middag". */
@@ -327,6 +356,7 @@ export function answerWithRules(message: string, before: Wishes | null, catalog:
   const unknown = !w.concepts.length && !w.cuisines.length && !w.vegetarians && !w.vegans ? cravingIn(message) : null
   if (unknown) return done(`Jag hittar inget med ”${unknown}” i menyerna vi har. Är du sugen på något annat?`)
   let known = describe(w)
+  if (!known && w.allergies.length) return done('Det kan jag inte svara säkert på: få menyer märker ut allergener, och jag vill inte gissa. Säg vad du är sugen på så visar jag rätter, och fråga sedan restaurangen.')
   if (!known && !w.restaurants.length && w.intent !== 'value') return done('Berätta lite mer: vad är ni sugna på, hur många är ni och vad får det kosta per person?')
   let picks = rank(catalog, w, here)
   if (!picks.length && w.exclude.length) return done(`Jag hittar inga fler restauranger som passar (${known}).`)
@@ -353,7 +383,7 @@ export function answerWithRules(message: string, before: Wishes | null, catalog:
   }
   const top = picks[0]
   if (w.intent === 'value') { notes.push('Jag jämför priser. De flesta menyer anger inte portionsstorlek, så mängden mat går inte att jämföra säkert.'); return done(`Lägst prisnivå har ${top.name}.${known ? ` Sökt på: ${known}.` : ''}`, picks) }
-  if (w.intent === 'dish') return done(`${top.name} passar bäst${known ? ` för ${known}` : ''}. ”Bäst” betyder här närmast det du beskrev och lägst pris; smaken kan jag inte bedöma.`, picks)
+  if (w.intent === 'dish') return done(`${top.name} passar bäst${known ? ` för ${known}` : ''}. ”Bäst” betyder här närmast det du beskrev och lägst pris; smaken kan jag inte bedöma.${w.with?.length && !top.reasons.some((x) => x.includes(' med ')) ? ` Ingen av rätterna nämner ${w.with.join(' ')}.` : ''}`, picks)
   if (!w.courses.includes('drink')) notes.push('Dryck är inte inräknad.')
   return done(`Jag föreslår ${top.name}: ${kr(top.per_person!)} per person${top.party > 1 ? `, ${kr(top.total!)} totalt` : ''}.${known ? ` Jag utgick från: ${known}.` : ''}`, picks)
 }
