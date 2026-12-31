@@ -11,7 +11,7 @@ export interface Wishes {
   intent: Intent; party: number | null; per_person: number | null; total: number | null; max_dish: number | null
   cuisines: string[]; concepts: string[]; vegetarians: number; vegans: number; atmosphere: string[]; district: string | null
   day: number | null; courses: Course[]; allergies: string[]; restaurants: string[]; exclude: string[]
-  near?: 'city' | null
+  near?: string | null
   /** Det rätten ska vara "med", t.ex. lufttorkad skinka på pizzan. */
   with?: string[]
   /** Frågan gäller bara dryck, inte en middag. */
@@ -32,7 +32,23 @@ const menuedIn = (c: Catalog) => c.menued ?? new Set(c.dishes.map((d) => d.resta
 
 const WORDS = ['noll', 'en', 'tva', 'tre', 'fyra', 'fem', 'sex', 'sju', 'atta', 'nio', 'tio', 'elva', 'tolv']
 const COUNT = `(\\d{1,2}|${WORDS.slice(1).join('|')}|ett)`
-const CITY = { lat: 59.33258, lng: 18.0649, from: 'Sergels torg' }
+/** Platser som gäster brukar nämna. Koordinater från OpenStreetMap. */
+const PLACES: Record<string, [string, number, number]> = {
+  city: ['Sergels torg', 59.33258, 18.0649], odenplan: ['Odenplan', 59.343, 18.0479], 'sankt eriksplan': ['Sankt Eriksplan', 59.3405, 18.0372], stureplan: ['Stureplan', 59.3364, 18.0725],
+  medborgarplatsen: ['Medborgarplatsen', 59.3152, 18.0732], slussen: ['Slussen', 59.3193, 18.0722], skanstull: ['Skanstull', 59.3087, 18.076], mariatorget: ['Mariatorget', 59.3171, 18.0605],
+  hornstull: ['Hornstull', 59.3164, 18.0367], zinkensdamm: ['Zinkensdamm', 59.3178, 18.0492], fridhemsplan: ['Fridhemsplan', 59.3329, 18.0311], radhuset: ['Rådhuset', 59.3302, 18.0443],
+  hotorget: ['Hötorget', 59.3358, 18.0633], radmansgatan: ['Rådmansgatan', 59.3403, 18.0591], karlaplan: ['Karlaplan', 59.3398, 18.0923], ostermalmstorg: ['Östermalmstorg', 59.3355, 18.0777],
+  gullmarsplan: ['Gullmarsplan', 59.2995, 18.0806], kungstradgarden: ['Kungsträdgården', 59.3317, 18.0713], nytorget: ['Nytorget', 59.3123, 18.0834], 'norra bantorget': ['Norra Bantorget', 59.335, 18.0544],
+  brommaplan: ['Brommaplan', 59.3383, 17.9397], telefonplan: ['Telefonplan', 59.2984, 17.9982], skarholmen: ['Skärholmen', 59.2769, 17.9068], alvik: ['Alvik', 59.3334, 17.9823], kista: ['Kista', 59.4031, 17.9424],
+  vallingby: ['Vällingby', 59.366, 17.8716], 'farsta centrum': ['Farsta centrum', 59.2425, 18.0932], ropsten: ['Ropsten', 59.3574, 18.1024], 'tekniska hogskolan': ['Tekniska högskolan', 59.3458, 18.0709],
+  globen: ['Globen', 59.2936, 18.0832], arstaberg: ['Årstaberg', 59.2996, 18.0281], thorildsplan: ['Thorildsplan', 59.3314, 18.0143], skarmarbrink: ['Skärmarbrink', 59.2956, 18.0899], hogdalen: ['Högdalen', 59.2638, 18.0431], bagarmossen: ['Bagarmossen', 59.2762, 18.1313],
+}
+const NICKNAMES: [RegExp, string][] = [[/\bcity\b|\bcentralt\b|\bcentralen\b|\bsergels\b|\binne i stan\b/, 'city'], [/\bmedis\b/, 'medborgarplatsen'], [/\b(?:s:?t|st\.) eriksplan\b/, 'sankt eriksplan'], [/\bkungstradgard\w*|\bkungsan\b/, 'kungstradgarden'], [/\bavicii arena\b/, 'globen'], [/\bkth\b/, 'tekniska hogskolan'], [/\bhornstulls\b/, 'hornstull']]
+const placeAt = (key?: string | null) => { const x = key ? PLACES[key] : undefined; return x ? { from: x[0], lat: x[1], lng: x[2] } : null }
+const placeIn = (t: string) => Object.keys(PLACES).find((k) => new RegExp(`\\b${k}\\b`).test(t)) ?? NICKNAMES.find(([re]) => re.test(t))?.[1] ?? null
+/** Så långt räknas som "nära" när gästen nämner en plats. */
+const NEAR_KM = 1.5
+const CITY = placeAt('city')!
 const count = (s: string) => (/^\d/.test(s) ? Number(s) : s === 'ett' ? 1 : WORDS.indexOf(s))
 const AMOUNT = String.raw`(\d{1,2} \d{3}|\d{2,5})(?: ?(?:kr|kronor|sek|:-|spann))?`
 
@@ -73,8 +89,9 @@ export function understand(message: string, before: Wishes | null, restaurants: 
   if (vibe.length) w.atmosphere = vibe
   const districts = [...new Set(restaurants.map((r) => r.district).filter((d): d is string => !!d))]
   w.district = districts.find((d) => t.includes(fold(d))) ?? (/\b(var som helst|hela stan)\b/.test(t) ? null : w.district)
-  if (/\bcity\b|\bcentralt\b|\bcentralen\b|\bsergels\b|\binne i stan\b/.test(t)) w.near = 'city'
-  else if (w.district || /\b(var som helst|hela stan)\b/.test(t)) w.near = null
+  const place = placeIn(t), area = districts.find((d) => t.includes(fold(d)))
+  if (place && !area) { w.near = place; w.district = null }
+  else if (area || /\b(var som helst|hela stan)\b/.test(t)) w.near = null
   const day = DAY_NAMES.findIndex((d) => t.includes(fold(d)))
   if (day >= 0) w.day = day
   else if (/\b(ikvall|i kvall|idag|i dag|nu|just nu)\b/.test(t)) w.day = stockholmNow(now).day
@@ -199,9 +216,9 @@ const small = (d: CatalogDish) => !forDinner(d) || (d.price ?? 99) < 60
 const withBonus = (d: CatalogDish, w: Wishes) => { if (!w.with?.length) return 0; const text = fold(`${d.name} ${d.description ?? ''}`); return (w.with.filter((x) => text.includes(x)).length / w.with.length) * 2 }
 
 export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: number } | null, limit = 3): Pick[] {
-  const here: { lat: number; lng: number; from?: string } | null = at ?? (w.near === 'city' ? CITY : null)
+  const here: { lat: number; lng: number; from?: string } | null = placeAt(w.near) ?? at ?? null
   const menus = byRestaurant(catalog.dishes), concepts = conceptsByKey(w.concepts), party = Math.max(1, w.party ?? 1, w.vegetarians + w.vegans)
-  const results: { pick: Pick; score: number }[] = [], exact = new Set<string>()
+  const results: { pick: Pick; score: number }[] = [], exact = new Set<string>(), close = new Set<string>()
   for (const r of catalog.restaurants) {
     const menu = menus.get(r.id)
     if (!menu || w.exclude.includes(r.id) || (w.restaurants.length && !w.restaurants.includes(r.id))) continue
@@ -216,6 +233,7 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
     if (vibes.length) reasons.push(`Stämning: ${vibes.map((v) => ATMOSPHERES[v][0].toLowerCase()).join(', ')}`)
     if (w.cuisines.length) reasons.push(w.cuisines.filter((x) => r.cuisines.includes(x)).map(cuisineLabel).join(', '))
     const km = here ? distanceKm(here, r) : null
+    if (km !== null && km <= NEAR_KM) close.add(r.id)
     if (km !== null) { score -= Math.min(km, 10) * 0.3; reasons.push(`${km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1).replace('.', ',')} km`} ${here!.from ? `från ${here!.from}` : 'bort'}`) }
     if (r.rating) reasons.push(`Betyg ${String(r.rating).replace('.', ',')} (${r.rating_source})`)
     const veg = menu.filter((d) => isMain(d) && isVegetarian(d))
@@ -267,7 +285,7 @@ export function rank(catalog: Catalog, w: Wishes, at?: { lat: number; lng: numbe
   }
   // Samma kedja eller samma meny visas en gång, och den som har precis det gästen beskrev går först.
   const seen = new Set<string>()
-  return results.sort((a, b) => Number(exact.has(b.pick.restaurant_id)) - Number(exact.has(a.pick.restaurant_id)) || b.score - a.score || a.pick.name.localeCompare(b.pick.name)).filter(({ pick }) => {
+  return results.sort((a, b) => Number(close.has(b.pick.restaurant_id)) - Number(close.has(a.pick.restaurant_id)) || Number(exact.has(b.pick.restaurant_id)) - Number(exact.has(a.pick.restaurant_id)) || b.score - a.score || a.pick.name.localeCompare(b.pick.name)).filter(({ pick }) => {
     const keys = [fold(pick.name), pick.lines.map((l) => `${fold(l.name)}${l.price}`).sort().join('|')], repeat = !w.restaurants.length && keys.some((k) => seen.has(k))
     keys.forEach((k) => seen.add(k)); return !repeat
   }).slice(0, limit).map((x) => x.pick)
@@ -297,7 +315,7 @@ export function describe(w: Wishes): string {
   if (limit && w.intent === 'dinner') parts.push(w.total ? `högst ${kr(w.total)} totalt` : `högst ${kr(limit)} per person`)
   if (w.atmosphere.length) parts.push(w.atmosphere.map((x) => ATMOSPHERES[x][0].toLowerCase()).join(', '))
   if (w.district) parts.push(w.district)
-  if (w.near === 'city') parts.push('nära city')
+  if (w.near) parts.push(w.near === 'city' ? 'nära city' : `nära ${placeAt(w.near)?.from ?? w.near}`)
   if (w.day !== null) parts.push(DAY_NAMES[w.day])
   return parts.join(', ')
 }
@@ -309,7 +327,7 @@ export const remember = (w: Wishes, picks: Pick[]): Wishes => {
 
 /** Det databasen behöver för att välja vilka menyer som ska läsas för de här önskemålen. */
 export function searchFor(w: Wishes, here?: { lat: number; lng: number } | null) {
-  const known = new Set(CONCEPTS.map(([, x]) => x.key)), at = here ?? (w.near === 'city' ? CITY : null), concepts = conceptsByKey(w.concepts)
+  const known = new Set(CONCEPTS.map(([, x]) => x.key)), at = placeAt(w.near) ?? here ?? null, concepts = conceptsByKey(w.concepts)
   return {
     // Egna sökord är sparade utan å, ä och ö: låt de bokstäverna matcha vad som helst.
     p_terms: concepts.flatMap((x) => (known.has(x.key) ? x.terms : [x.key.replace(/[aoe]/g, '_')])), p_categories: [...new Set(concepts.flatMap((x) => x.categories ?? []))],
@@ -372,7 +390,7 @@ export function answerWithRules(message: string, before: Wishes | null, catalog:
   if (!picks.length && w.concepts.length + w.cuisines.length > 0 && !rank(catalog, { ...NO_WISHES, intent: 'dish', concepts: w.concepts, cuisines: w.cuisines }, here).length) {
     // Rätten eller köket finns inte i någon meny. Säg det, och peka på krogar av rätt sort utan att lova något om deras meny.
     const what = [...conceptsByKey(w.concepts).map((x) => x.label.toLowerCase()), ...(w.concepts.length ? [] : w.cuisines.map((c) => `${cuisineLabel(c).toLowerCase().replace(/skt$/, 'sk')} mat`))].join(' eller ')
-    const center = here ?? CITY, menus = menuedIn(catalog), kinds = [...w.concepts, ...w.cuisines, ...w.concepts.flatMap((k) => (k === 'sushi' ? ['japanese'] : []))]
+    const center = placeAt(w.near) ?? here ?? CITY, menus = menuedIn(catalog), kinds = [...w.concepts, ...w.cuisines, ...w.concepts.flatMap((k) => (k === 'sushi' ? ['japanese'] : []))]
     const maybe = catalog.restaurants.filter((r) => !menus.has(r.id) && r.cuisines.some((c) => kinds.includes(c)) && (!w.district || r.district === w.district)).sort((a, b) => (distanceKm(center, a) ?? 1e9) - (distanceKm(center, b) ?? 1e9)).slice(0, 3)
     return done(`Ingen av de ${menus.size} menyer vi har innehåller ${what}.${maybe.length ? ` ${maybe.map((r) => r.name).join(', ')} har det köket enligt kartdata, men deras menyer och priser saknas hos oss.` : ''}`)
   }

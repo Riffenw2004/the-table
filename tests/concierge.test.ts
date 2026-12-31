@@ -121,3 +121,12 @@ describe('många menyer', () => {
   it('säger ifrån om allergener', () => expect(q('glutenfritt?').text).toContain('inte gissa'))
   it('säger var en rätt saknas även när bara ett urval är läst', () => expect(answerWithRules('sugen på ramen', null, { ...menu, dishes: [], names: [], menued: new Set(['s1', 's2']) }, null, wed).text).toContain('Ingen av de 2 menyer'))
 })
+
+it('en plats i stan går före lägsta pris, och en stadsdel går före platsen', () => {
+  const at = (id: string, lat: number, lng: number) => rest(id, [], [], { lat, lng, district: id === 'nara' ? 'Vasastan' : 'Farsta' })
+  const menu: Catalog = { restaurants: [at('nara', 59.3432, 18.0485), at('langt', 59.2425, 18.0932)], dishes: [dish('nara', 'mains', 'Kebabtallrik', 149), dish('langt', 'mains', 'Kebabtallrik', 90)] }
+  const near = answerWithRules('billig kebab nära odenplan', null, menu, null, wed)
+  expect(near.wishes.near).toBe('odenplan'); expect(near.picks[0].slug).toBe('nara'); expect(near.picks[0].reasons.join()).toContain('från Odenplan')
+  expect(answerWithRules('kebab i Farsta', near.wishes, menu, null, wed).picks[0].slug).toBe('langt')
+  expect(answerWithRules('kebab vid medis', null, menu, null, wed).wishes.near).toBe('medborgarplatsen')
+})
